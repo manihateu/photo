@@ -1,0 +1,21 @@
+export type MediaKind = "photo" | "video";
+
+export type MediaItem = {
+  id: string;
+  kind: MediaKind;
+  src: string;
+  filename: string;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  size: number;
+};
+
+export type GalleryGroup = {
+  id: string;
+  title: string;
+  coverId: string | null;
+  cover: { id: string; kind: MediaKind; src: string; width: number | null; height: number | null } | null;
+  count: number;
+  media: MediaItem[];
+};

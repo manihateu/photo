@@ -1,0 +1,103 @@
+{
+  "generatedAt": "2026-11-11T17:16:04.902Z",
+  "photos": [
+    {
+      "file": "sample-photo-01.jpg",
+      "src": "/api/media/photos/sample-photo-01.jpg",
+      "width": 1200,
+      "height": 1600
+    },
+    {
+      "file": "sample-photo-02.jpg",
+      "src": "/api/media/photos/sample-photo-02.jpg",
+      "width": 1600,
+      "height": 1067
+    },
+    {
+      "file": "sample-photo-03.jpg",
+      "src": "/api/media/photos/sample-photo-03.jpg",
+      "width": 1440,
+      "height": 1440
+    },
+    {
+      "file": "sample-photo-04.jpg",
+      "src": "/api/media/photos/sample-photo-04.jpg",
+      "width": 1080,
+      "height": 1620
+    },
+    {
+      "file": "sample-photo-05.jpg",
+      "src": "/api/media/photos/sample-photo-05.jpg",
+      "width": 1920,
+      "height": 1280
+    },
+    {
+      "file": "sample-photo-06.jpg",
+      "src": "/api/media/photos/sample-photo-06.jpg",
+      "width": 1280,
+      "height": 1920
+    },
+    {
+      "file": "sample-photo-07.jpg",
+      "src": "/api/media/photos/sample-photo-07.jpg",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "file": "sample-photo-08.jpg",
+      "src": "/api/media/photos/sample-photo-08.jpg",
+      "width": 1100,
+      "height": 1500
+    },
+    {
+      "file": "sample-photo-09.jpg",
+      "src": "/api/media/photos/sample-photo-09.jpg",
+      "width": 1500,
+      "height": 1100
+    },
+    {
+      "file": "sample-photo-10.jpg",
+      "src": "/api/media/photos/sample-photo-10.jpg",
+      "width": 1350,
+      "height": 1750
+    },
+    {
+      "file": "sample-photo-11.jpg",
+      "src": "/api/media/photos/sample-photo-11.jpg",
+      "width": 1750,
+      "height": 1350
+    },
+    {
+      "file": "sample-photo-12.jpg",
+      "src": "/api/media/photos/sample-photo-12.jpg",
+      "width": 1200,
+      "height": 1200
+    },
+    {
+      "file": "sample-photo-13.jpg",
+      "src": "/api/media/photos/sample-photo-13.jpg",
+      "width": 1400,
+      "height": 1860
+    },
+    {
+      "file": "sample-photo-14.jpg",
+      "src": "/api/media/photos/sample-photo-14.jpg",
+      "width": 1860,
+      "height": 1400
+    }
+  ],
+  "videos": [
+    {
+      "file": "sample-video-01.mp4",
+      "src": "/api/media/videos/sample-video-01.mp4"
+    },
+    {
+      "file": "sample-video-02.mp4",
+      "src": "/api/media/videos/sample-video-02.mp4"
+    },
+    {
+      "file": "sample-video-03.mp4",
+      "src": "/api/media/videos/sample-video-03.mp4"
+    }
+  ]
+}

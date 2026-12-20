@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Свадебная галерея
 
-## Getting Started
+Одностраничный сайт на Next.js для гостей свадьбы: альбомы с фото и видео, просмотр в модалке (лайтбокс), скачивание по одному и архивом.
 
-First, run the development server:
+Реализовано:
+- Публичная галерея с альбомами (название + количество файлов), раскрытие альбома в модалке.
+- Онлайн-просмотр фото и видео (лайтбокс, стрелки/свайп, скачивание).
+- Скачивание выбранных файлов и целых альбомов/всех фото/видео ZIP-архивом.
+- Админка `/admin` для жены: вход по паролю, создание/переименование/удаление альбомов, загрузка фото/видео, сортировка альбомов и файлов, выбор обложки, удаление файлов.
+- Хранение: **SQLite** (метаданные/альбомы/порядок) + **MinIO (S3)** (файлы).
+
+## Быстрый старт (Docker, рекомендуется)
+
+1. Скопируйте env:
+
+```bash
+cp .env.example .env
+```
+
+2. Откройте `.env` и поменяйте минимум:
+- `ADMIN_PASSWORD` — пароль входа в админку
+- `AUTH_SECRET` — длинная случайная строка
+- `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` — логин/пароль MinIO
+
+3. Запустите:
+
+```bash
+docker compose up --build
+```
+
+После запуска:
+- Сайт: http://localhost:3000
+- Админка: http://localhost:3000/admin
+- MinIO API: http://localhost:9000
+- MinIO Console: http://localhost:9001
+
+Данные сохраняются в Docker volumes:
+- `sqlite_data` — SQLite база (`/app/data/app.db`)
+- `minio_data` — загруженные фото/видео
+
+## Локальный запуск без Docker
+
+Нужен Node.js 24+ (используется встроенный `node:sqlite`) и запущенный MinIO.
+
+1. Установите зависимости:
+
+```bash
+npm install
+```
+
+2. Поднимите MinIO:
+
+```bash
+docker compose up -d minio
+```
+
+3. Создайте `.env` (можно из `.env.example`) и задайте пароль админки.
+
+4. Запустите сайт:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Как пользоваться админкой
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Откройте `/admin`.
+2. Войдите с паролем из `ADMIN_PASSWORD`.
+3. Создайте альбом (например: «Утро невесты», «Церемония», «Прогулка», «Банкет»).
+4. Загрузите фото/видео в альбом (можно перетаскиванием или выбором нескольких файлов).
+5. Кнопками ↑/↓ меняйте порядок альбомов и файлов.
+6. Кнопкой «звезда» задайте обложку альбома.
+7. Откройте главную страницу — альбомы появятся автоматически.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Тексты сайта
 
-## Learn More
+Имена/дата/место настраиваются в [`src/lib/config.ts`](src/lib/config.ts).
 
-To learn more about Next.js, take a look at the following resources:
+## Технические детали
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `/api/media/file/[id]` — отдаёт файл из MinIO (поддерживает Range для видео, `?download=1` для скачивания).
+- `/api/archive` — собирает ZIP из выбранных файлов или `?all=photos|videos|all`.
+- `/api/admin/*` — защищённые маршруты админки (cookie-сессия).
+- SQLite схема создаётся автоматически при первом запуске.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Важно
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `.env` не коммитьте (он уже в `.gitignore`).
+- Для продакшена обязательно смените `ADMIN_PASSWORD`, `AUTH_SECRET` и ключи MinIO.

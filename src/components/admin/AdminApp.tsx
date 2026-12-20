@@ -1,0 +1,569 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type React from "react";
+import {
+  Upload, Trash2, LogOut, ChevronUp, ChevronDown, Image as ImageIcon,
+  Film, FolderPlus, Pencil, Star, ArrowLeft, LoaderCircle,
+} from "lucide-react";
+
+type Media = {
+  id: string;
+  group_id: string;
+  kind: "photo" | "video";
+  object_key: string;
+  filename: string;
+  mime: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  sort_order: number;
+  created_at: string;
+};
+
+type Group = {
+  id: string;
+  title: string;
+  cover_media_id: string | null;
+  sort_order: number;
+  created_at: string;
+  count?: number;
+  cover?: { id: string; kind: "photo" | "video"; filename: string } | null;
+};
+
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as any)?.error || "Ошибка запроса");
+  return data as T;
+}
+
+function formatBytes(n: number) {
+  if (n < 1024) return n + " Б";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " КБ";
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " МБ";
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + " ГБ";
+}
+
+export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) {
+  const [authed, setAuthed] = useState(initialAuthed);
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [media, setMedia] = useState<Media[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const selectedGroup = useMemo(() => groups.find((g) => g.id === selectedGroupId) ?? null, [groups, selectedGroupId]);
+
+  const showNotice = (type: "ok" | "err", text: string) => {
+    setNotice({ type, text });
+    window.setTimeout(() => setNotice((n) => (n?.text === text ? null : n)), 3500);
+  };
+
+  const loadGroups = async (keepSelection = true) => {
+    const data = await api<{ groups: Group[] }>("/api/admin/groups");
+    setGroups(data.groups);
+    if (!keepSelection) {
+      if (data.groups[0]) setSelectedGroupId(data.groups[0].id);
+      return;
+    }
+    if (selectedGroupId && !data.groups.some((g) => g.id === selectedGroupId)) {
+      setSelectedGroupId(data.groups[0]?.id ?? null);
+    } else if (!selectedGroupId && data.groups[0]) {
+      setSelectedGroupId(data.groups[0].id);
+    }
+  };
+
+  const loadGroupMedia = async (groupId: string) => {
+    const data = await api<{ group: Group; media: Media[] }>(`/api/admin/groups/${groupId}`);
+    setMedia(data.media);
+    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, ...data.group, count: data.media.length } : g)));
+  };
+
+  useEffect(() => {
+    if (!authed) return;
+    loadGroups(false).catch((e) => showNotice("err", e.message));
+  }, [authed]);
+
+  useEffect(() => {
+    if (!authed || !selectedGroupId) { setMedia([]); return; }
+    loadGroupMedia(selectedGroupId).catch((e) => showNotice("err", e.message));
+  }, [authed, selectedGroupId]);
+
+  const login = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setLoginError("");
+    try {
+      await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password }) });
+      setAuthed(true);
+      setPassword("");
+    } catch (err: any) {
+      setLoginError(err.message || "Ошибка входа");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = async () => {
+    await fetch("/api/admin/login", { method: "DELETE" });
+    setAuthed(false);
+    setGroups([]);
+    setMedia([]);
+    setSelectedGroupId(null);
+  };
+
+  const createGroup = async () => {
+    const title = window.prompt("Название альбома (например: «Утро невесты», «Церемония»)", "Новый альбом");
+    if (title === null) return;
+    setBusy("create-group");
+    try {
+      const data = await api<{ group: Group }>("/api/admin/groups", { method: "POST", body: JSON.stringify({ title: title.trim() || "Новый альбом" }) });
+      await loadGroups();
+      setSelectedGroupId(data.group.id);
+      showNotice("ok", "Альбом создан");
+    } catch (e: any) {
+      showNotice("err", e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const renameGroup = async (group: Group) => {
+    const title = window.prompt("Название альбома", group.title);
+    if (title === null) return;
+    try {
+      await api(`/api/admin/groups/${group.id}`, { method: "PATCH", body: JSON.stringify({ title: title.trim() }) });
+      await loadGroups();
+      showNotice("ok", "Название сохранено");
+    } catch (e: any) {
+      showNotice("err", e.message);
+    }
+  };
+
+  const deleteGroup = async (group: Group) => {
+    if (!window.confirm(`Удалить альбом «${group.title || "Без названия"}» и все его файлы? Это нельзя отменить.`)) return;
+    setBusy("delete-group");
+    try {
+      await api(`/api/admin/groups/${group.id}`, { method: "DELETE" });
+      const next = groups.filter((g) => g.id !== group.id);
+      setGroups(next);
+      if (selectedGroupId === group.id) setSelectedGroupId(next[0]?.id ?? null);
+      showNotice("ok", "Альбом удалён");
+    } catch (e: any) {
+      showNotice("err", e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const moveGroup = async (groupId: string, dir: -1 | 1) => {
+    const idx = groups.findIndex((g) => g.id === groupId);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= groups.length) return;
+    const reordered = [...groups];
+    const [item] = reordered.splice(idx, 1);
+    reordered.splice(nextIdx, 0, item);
+    setGroups(reordered);
+    try {
+      await api("/api/admin/groups", { method: "PATCH", body: JSON.stringify({ order: reordered.map((g) => g.id) }) });
+    } catch (e: any) {
+      showNotice("err", e.message);
+      loadGroups();
+    }
+  };
+
+  const moveMedia = async (mediaId: string, dir: -1 | 1) => {
+    const idx = media.findIndex((m) => m.id === mediaId);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= media.length || !selectedGroupId) return;
+    const reordered = [...media];
+    const [item] = reordered.splice(idx, 1);
+    reordered.splice(nextIdx, 0, item);
+    setMedia(reordered);
+    try {
+      await api(`/api/admin/media/${mediaId}`, { method: "PATCH", body: JSON.stringify({ groupId: selectedGroupId, order: reordered.map((m) => m.id) }) });
+    } catch (e: any) {
+      showNotice("err", e.message);
+      if (selectedGroupId) loadGroupMedia(selectedGroupId);
+    }
+  };
+
+  const setCover = async (mediaId: string) => {
+    if (!selectedGroupId) return;
+    try {
+      await api(`/api/admin/groups/${selectedGroupId}`, { method: "PATCH", body: JSON.stringify({ cover_media_id: mediaId }) });
+      await loadGroups();
+      showNotice("ok", "Обложка альбома обновлена");
+    } catch (e: any) {
+      showNotice("err", e.message);
+    }
+  };
+
+  const deleteMedia = async (item: Media) => {
+    if (!window.confirm(`Удалить файл «${item.filename}»?`)) return;
+    try {
+      await api(`/api/admin/media/${item.id}`, { method: "DELETE" });
+      setMedia((prev) => prev.filter((m) => m.id !== item.id));
+      await loadGroups();
+    } catch (e: any) {
+      showNotice("err", e.message);
+    }
+  };
+
+  if (!authed) {
+    return (
+      <div className="min-h-screen bg-[#F6F3EE] text-[#2B2520]">
+        <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
+          <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.32em] text-[#7A7168]">Админка</p>
+          <h1 className="mt-4 font-serif text-5xl font-medium tracking-tight text-[#2B2520]">Вход</h1>
+          <p className="mt-4 font-sans text-[15px] leading-7 text-[#6F665D]">
+            Введите пароль администратора, чтобы загружать и организовывать фото и видео.
+          </p>
+          <form onSubmit={login} className="mt-10 space-y-4">
+            <label className="block">
+              <span className="mb-2 block font-sans text-[12px] font-semibold uppercase tracking-[0.16em] text-[#6F665D]">Пароль</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full border border-[#D8D1C7] bg-white px-4 py-3 font-sans text-[15px] text-[#2B2520] outline-none transition-colors focus:border-[#8C7A5B]"
+                placeholder="Введите пароль"
+                autoFocus
+              />
+            </label>
+            {loginError && <p className="font-sans text-[14px] text-[#A14A3B]">{loginError}</p>}
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex w-full items-center justify-center bg-[#2B2520] px-6 py-4 font-sans text-[11px] font-semibold uppercase tracking-[0.22em] text-[#F6F3EE] transition-colors hover:bg-[#3A332C] disabled:opacity-60"
+            >
+              {loading ? "Входим..." : "Войти"}
+            </button>
+          </form>
+          <p className="mt-6 font-sans text-[12px] leading-6 text-[#8A8075]">
+            Пароль задаётся в <code className="bg-[#EFEAE2] px-1.5 py-0.5">.env</code> (переменная <code className="bg-[#EFEAE2] px-1.5 py-0.5">ADMIN_PASSWORD</code>).
+          </p>
+          <a href="/" className="mt-8 self-start font-sans text-[13px] text-[#6F665D] underline decoration-[#D8D1C7] underline-offset-4 hover:text-[#2B2520]">
+            ← На сайт
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F6F3EE] text-[#2B2520]">
+      <header className="sticky top-0 z-30 border-b border-[#DDD5C9] bg-[#F6F3EE]/92 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-4">
+            <a href="/" className="inline-flex items-center gap-2 font-sans text-[12px] font-semibold uppercase tracking-[0.16em] text-[#6F665D] hover:text-[#2B2520]">
+              <ArrowLeft className="h-4 w-4" /> Сайт
+            </a>
+            <div className="hidden h-4 w-px bg-[#D8D1C7] sm:block" />
+            <div>
+              <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.28em] text-[#8A8075]">Свадебная галерея</p>
+              <h1 className="font-serif text-2xl font-medium tracking-tight text-[#2B2520]">Админка</h1>
+            </div>
+          </div>
+          <button onClick={logout} className="inline-flex items-center gap-2 font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-[#6F665D] hover:text-[#2B2520]">
+            <LogOut className="h-4 w-4" /> Выйти
+          </button>
+        </div>
+      </header>
+
+      {notice && (
+        <div className={`fixed right-4 top-20 z-50 px-4 py-3 font-sans text-[13px] shadow-lg ${notice.type === "ok" ? "bg-[#2F6A4F] text-white" : "bg-[#A14A3B] text-white"}`}>
+          {notice.text}
+        </div>
+      )}
+
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <aside className="self-start border border-[#DDD5C9] bg-[#FBF8F3]">
+          <div className="flex items-center justify-between gap-3 border-b border-[#DDD5C9] px-5 py-4">
+            <div>
+              <h2 className="font-sans text-[12px] font-semibold uppercase tracking-[0.2em] text-[#2B2520]">Альбомы</h2>
+              <p className="mt-1 font-sans text-[12px] text-[#7A7168]">{groups.length} шт.</p>
+            </div>
+            <button
+              onClick={createGroup}
+              disabled={busy === "create-group"}
+              className="inline-flex items-center gap-2 bg-[#2B2520] px-3 py-2 font-sans text-[10px] font-semibold uppercase tracking-[0.16em] text-[#F6F3EE] hover:bg-[#3A332C] disabled:opacity-60"
+            >
+              <FolderPlus className="h-3.5 w-3.5" /> Новый
+            </button>
+          </div>
+          <div className="max-h-[70vh] overflow-y-auto">
+            {groups.length === 0 ? (
+              <div className="px-5 py-10 text-center">
+                <p className="font-serif text-2xl text-[#5A534B]">Пока пусто</p>
+                <p className="mt-3 font-sans text-[13px] leading-6 text-[#7A7168]">Создайте первый альбом, например «Церемония».</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#E6DED2]">
+                {groups.map((g, idx) => (
+                  <li key={g.id} className={`${selectedGroupId === g.id ? "bg-[#F0EAE1]" : "bg-transparent hover:bg-[#F7F3ED]"}`}>
+                    <button type="button" onClick={() => setSelectedGroupId(g.id)} className="flex w-full items-start gap-3 px-4 py-4 text-left">
+                      <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center bg-[#E8E1D6] text-[#7A7168]">
+                        {g.cover?.kind === "video" ? <Film className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-sans text-[14px] font-medium text-[#2B2520]">{g.title || "Без названия"}</p>
+                        <p className="mt-1 font-sans text-[12px] text-[#7A7168]">{g.count ?? 0} файлов</p>
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-1 px-4 pb-3">
+                      <button onClick={() => moveGroup(g.id, -1)} disabled={idx === 0} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Выше"><ChevronUp className="h-4 w-4" /></button>
+                      <button onClick={() => moveGroup(g.id, 1)} disabled={idx === groups.length - 1} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Ниже"><ChevronDown className="h-4 w-4" /></button>
+                      <button onClick={() => renameGroup(g)} className="p-1.5 text-[#7A7168] hover:text-[#2B2520]" title="Переименовать"><Pencil className="h-4 w-4" /></button>
+                      <button onClick={() => deleteGroup(g)} className="ml-auto p-1.5 text-[#A14A3B]/70 hover:text-[#A14A3B]" title="Удалить"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+
+        <main className="min-w-0 border border-[#DDD5C9] bg-[#FBF8F3]">
+          {!selectedGroup ? (
+            <div className="flex min-h-[420px] items-center justify-center px-6 py-16 text-center">
+              <div>
+                <p className="font-serif text-3xl text-[#5A534B]">Выберите альбом</p>
+                <p className="mt-3 font-sans text-[14px] leading-7 text-[#7A7168]">Или создайте новый — туда можно загрузить фото и видео.</p>
+              </div>
+            </div>
+          ) : (
+            <GroupEditor
+              key={selectedGroup.id}
+              group={selectedGroup}
+              media={media}
+              onChanged={async () => { await loadGroupMedia(selectedGroup.id); await loadGroups(); }}
+              onMoveMedia={moveMedia}
+              onDeleteMedia={deleteMedia}
+              onSetCover={setCover}
+              showNotice={showNotice}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function GroupEditor({
+  group,
+  media,
+  onChanged,
+  onMoveMedia,
+  onDeleteMedia,
+  onSetCover,
+  showNotice,
+}: {
+  group: Group;
+  media: Media[];
+  onChanged: () => Promise<void>;
+  onMoveMedia: (id: string, dir: -1 | 1) => Promise<void>;
+  onDeleteMedia: (item: Media) => Promise<void>;
+  onSetCover: (id: string) => Promise<void>;
+  showNotice: (type: "ok" | "err", text: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string>("");
+  const [dragOver, setDragOver] = useState(false);
+
+  const uploadFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    setUploading(true);
+    setUploadProgress(`0 / ${list.length}`);
+    let ok = 0;
+    let failed = 0;
+
+    // upload in small batches to avoid huge request bodies
+    const batchSize = 10;
+    for (let i = 0; i < list.length; i += batchSize) {
+      const batch = list.slice(i, i + batchSize);
+      const form = new FormData();
+      form.append("groupId", group.id);
+      for (const f of batch) form.append("files", f);
+      try {
+        const res = await fetch("/api/admin/upload", { method: "POST", body: form });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((data as any)?.error || "Ошибка загрузки");
+        const created = Array.isArray((data as any).created) ? (data as any).created : [];
+        const errors = Array.isArray((data as any).errors) ? (data as any).errors : [];
+        ok += created.length;
+        failed += errors.length;
+
+        // best-effort: detect dimensions/duration in browser and patch
+        for (const createdItem of created) {
+          const original = batch.find((f) => f.name === createdItem.filename) || batch[0];
+          if (!original) continue;
+          try {
+            const meta = await readMediaMeta(original, createdItem.kind);
+            if (meta.width || meta.height || meta.duration) {
+              await fetch(`/api/admin/media/${createdItem.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(meta),
+              });
+            }
+          } catch {
+            // ignore meta errors
+          }
+        }
+      } catch (e: any) {
+        failed += batch.length;
+        showNotice("err", e.message || "Ошибка загрузки");
+      }
+      setUploadProgress(`${Math.min(i + batch.length, list.length)} / ${list.length}`);
+    }
+
+    setUploading(false);
+    setUploadProgress("");
+    await onChanged();
+    if (ok > 0) showNotice("ok", `Загружено: ${ok}${failed ? `, ошибок: ${failed}` : ""}`);
+    else if (failed > 0) showNotice("err", "Не удалось загрузить файлы");
+  };
+
+  const onInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files) await uploadFiles(files);
+    e.target.value = "";
+  };
+
+  const onDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (e.dataTransfer.files?.length) await uploadFiles(e.dataTransfer.files);
+  };
+
+  return (
+    <div>
+      <div className="flex flex-col gap-4 border-b border-[#DDD5C9] px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+        <div>
+          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.24em] text-[#8A8075]">Альбом</p>
+          <h2 className="mt-2 font-serif text-4xl font-medium tracking-tight text-[#2B2520]">{group.title || "Без названия"}</h2>
+          <p className="mt-2 font-sans text-[13px] text-[#7A7168]">
+            {media.length} {plural(media.length, "файл", "файла", "файлов")} · файлы хранятся в MinIO, информация — в SQLite
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <input ref={inputRef} type="file" multiple accept="image/*,video/*" className="hidden" onChange={onInputChange} />
+          <button
+            onClick={() => inputRef.current?.click()}
+            disabled={uploading}
+            className="inline-flex items-center gap-2 bg-[#2B2520] px-5 py-3 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-[#F6F3EE] hover:bg-[#3A332C] disabled:opacity-60"
+          >
+            {uploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {uploading ? `Загрузка ${uploadProgress}` : "Загрузить файлы"}
+          </button>
+        </div>
+      </div>
+
+      <div
+        onDragEnter={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
+        onDrop={onDrop}
+        className={`m-5 border border-dashed px-5 py-6 text-center font-sans text-[13px] transition-colors sm:m-6 ${dragOver ? "border-[#8C7A5B] bg-[#F0EAE1] text-[#2B2520]" : "border-[#D8D1C7] bg-[#F7F3ED] text-[#7A7168]"}`}
+      >
+        Перетащите фото и видео сюда или нажмите «Загрузить файлы». Можно выбрать сразу много файлов.
+      </div>
+
+      {media.length === 0 ? (
+        <div className="px-6 py-16 text-center">
+          <p className="font-serif text-3xl text-[#5A534B]">В альбоме пока пусто</p>
+          <p className="mt-3 font-sans text-[14px] leading-7 text-[#7A7168]">Загрузите фото и видео — они появятся на сайте в этом альбоме.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4 p-5 sm:p-6 md:grid-cols-3 xl:grid-cols-4">
+          {media.map((item, idx) => {
+            const isCover = group.cover_media_id === item.id || (!group.cover_media_id && idx === 0);
+            return (
+              <div key={item.id} className="group border border-[#DDD5C9] bg-white">
+                <div className="relative aspect-[4/5] overflow-hidden bg-[#E8E1D6]">
+                  {item.kind === "photo" ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={`/api/media/file/${item.id}`} alt={item.filename} className="h-full w-full object-cover" loading="lazy" />
+                  ) : (
+                    <div className="relative flex h-full w-full items-center justify-center bg-[#2B2520] text-[#F6F3EE]">
+                      <video src={`/api/media/file/${item.id}#t=0.1`} className="absolute inset-0 h-full w-full object-cover opacity-70" muted playsInline preload="metadata" />
+                      <Film className="relative h-8 w-8" />
+                    </div>
+                  )}
+                  <div className="absolute left-2 top-2 flex gap-2">
+                    <span className="bg-black/45 px-2 py-1 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
+                      {item.kind === "photo" ? "Фото" : "Видео"}
+                    </span>
+                    {isCover && (
+                      <span className="bg-[#B89B5E]/90 px-2 py-1 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-white">
+                        Обложка
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="p-3">
+                  <p className="truncate font-sans text-[12px] text-[#4F4740]" title={item.filename}>{item.filename}</p>
+                  <p className="mt-1 font-sans text-[11px] text-[#8A8075]">{formatBytes(item.size)}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-1">
+                    <button onClick={() => onMoveMedia(item.id, -1)} disabled={idx === 0} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Раньше"><ChevronUp className="h-4 w-4" /></button>
+                    <button onClick={() => onMoveMedia(item.id, 1)} disabled={idx === media.length - 1} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Позже"><ChevronDown className="h-4 w-4" /></button>
+                    <button onClick={() => onSetCover(item.id)} className={`p-1.5 ${isCover ? "text-[#B89B5E]" : "text-[#7A7168] hover:text-[#2B2520]"}`} title="Сделать обложкой"><Star className="h-4 w-4" /></button>
+                    <button onClick={() => onDeleteMedia(item)} className="ml-auto p-1.5 text-[#A14A3B]/70 hover:text-[#A14A3B]" title="Удалить"><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function readMediaMeta(file: File, kind: "photo" | "video"): Promise<{ width?: number; height?: number; duration?: number }> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const cleanup = () => URL.revokeObjectURL(url);
+    if (kind === "photo") {
+      const img = new window.Image();
+      img.onload = () => { const meta = { width: img.naturalWidth, height: img.naturalHeight }; cleanup(); resolve(meta); };
+      img.onerror = () => { cleanup(); resolve({}); };
+      img.src = url;
+    } else {
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      video.onloadedmetadata = () => {
+        const meta = {
+          width: video.videoWidth || undefined,
+          height: video.videoHeight || undefined,
+          duration: Number.isFinite(video.duration) ? video.duration : undefined,
+        };
+        cleanup();
+        resolve(meta);
+      };
+      video.onerror = () => { cleanup(); resolve({}); };
+      video.src = url;
+    }
+  });
+}
+
+function plural(n: number, one: string, few: string, many: string) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 19) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+}

@@ -1,0 +1,289 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Images, X, Download, CheckSquare, Square, ChevronLeft } from "lucide-react";
+import PhotoCard from "@/components/PhotoCard";
+import VideoCard from "@/components/VideoCard";
+import Lightbox from "@/components/Lightbox";
+import { submitArchiveByIds } from "@/lib/download";
+import type { GalleryGroup, MediaItem } from "@/lib/types";
+
+export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const openGroup = useMemo(() => groups.find((g) => g.id === openGroupId) ?? null, [groups, openGroupId]);
+  const items = openGroup?.media ?? [];
+
+  const selectedInGroup = useMemo(() => items.filter((m) => selected.has(m.id)), [items, selected]);
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const clearSelection = () => setSelected(new Set());
+  const selectAllInGroup = () => setSelected(new Set(items.map((m) => m.id)));
+
+  const handleDownloadSelected = () => {
+    const ids = (selectedInGroup.length > 0 ? selectedInGroup : items).map((m) => m.id);
+    submitArchiveByIds(ids);
+  };
+
+  const closeGroup = () => {
+    setOpenGroupId(null);
+    setLightboxIndex(null);
+    setSelectMode(false);
+    setSelected(new Set());
+  };
+
+  // lock scroll when group modal open
+  useEffect(() => {
+    if (!openGroup) return;
+    const prev = document.body.style.overflow;
+    // Lightbox handles its own lock; only lock when modal is open but lightbox isn't
+    if (lightboxIndex === null) document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [openGroup, lightboxIndex]);
+
+  // escape closes group modal (lightbox handles its own escape)
+  useEffect(() => {
+    if (!openGroup || lightboxIndex !== null) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeGroup(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openGroup, lightboxIndex]);
+
+  return (
+    <section id="gallery" className="px-4 py-20 sm:px-6 sm:py-28">
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-14 flex flex-col gap-6 sm:mb-16 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.32em] text-stone">
+              Галерея
+            </p>
+            <h2 className="mt-4 font-serif text-4xl font-medium tracking-tight text-ink sm:text-5xl">
+              Моменты этого дня
+            </h2>
+            <p className="mt-4 max-w-xl font-sans text-[15px] leading-7 text-stone">
+              Нажмите на альбом, чтобы посмотреть все фото и видео. Можно открыть в полном размере и скачать.
+            </p>
+          </div>
+        </div>
+
+        {groups.length === 0 ? (
+          <div className="border border-sand/80 bg-linen/60 px-6 py-16 text-center">
+            <p className="font-serif text-3xl text-ink/80">Скоро здесь появятся фото</p>
+            <p className="mx-auto mt-4 max-w-md font-sans text-[14px] leading-7 text-stone">
+              Альбомы ещё не добавлены. Зайдите в <a href="/admin" className="underline decoration-sand underline-offset-4 hover:text-ink">админку</a>, чтобы загрузить первые моменты.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {groups.map((group, i) => (
+              <GroupCard key={group.id} group={group} index={i} onOpen={() => setOpenGroupId(group.id)} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <AnimatePresence>
+        {openGroup && (
+          <motion.div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <button
+              type="button"
+              aria-label="Закрыть"
+              className="absolute inset-0 bg-ink/55 backdrop-blur-[2px]"
+              onClick={closeGroup}
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 40 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 30 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden bg-ivory shadow-2xl sm:mx-4 sm:max-h-[90vh]"
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-sand/70 px-5 py-5 sm:px-8">
+                <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={closeGroup}
+                    className="mb-3 inline-flex items-center gap-2 font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-stone hover:text-ink"
+                  >
+                    <ChevronLeft className="h-4 w-4" /> Все альбомы
+                  </button>
+                  <h3 className="font-serif text-3xl font-medium tracking-tight text-ink sm:text-4xl">
+                    {openGroup.title || "Альбом"}
+                  </h3>
+                  <p className="mt-2 font-sans text-[13px] tracking-[0.04em] text-stone">
+                    {openGroup.count} {plural(openGroup.count, "файл", "файла", "файлов")}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setSelectMode((v) => !v); if (selectMode) clearSelection(); }}
+                    className={`hidden sm:inline-flex items-center gap-2 border px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors ${
+                      selectMode ? "border-ink bg-ink text-ivory" : "border-sand bg-transparent text-ink hover:border-stone"
+                    }`}
+                  >
+                    {selectMode ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
+                    {selectMode ? "Готово" : "Выбрать"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeGroup}
+                    className="inline-flex h-10 w-10 items-center justify-center border border-sand text-stone hover:border-stone hover:text-ink"
+                    aria-label="Закрыть"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
+                {items.length === 0 ? (
+                  <p className="py-16 text-center font-sans text-[14px] text-stone">В этом альбоме пока нет файлов.</p>
+                ) : (
+                  <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4">
+                    {items.map((item, index) => (
+                      <div key={item.id} className="mb-4 break-inside-avoid">
+                        {item.kind === "photo" ? (
+                          <PhotoCard
+                            item={item}
+                            index={index}
+                            onOpen={() => { if (!selectMode) setLightboxIndex(index); else toggleSelect(item.id); }}
+                            selectMode={selectMode}
+                            selected={selected.has(item.id)}
+                            onToggleSelect={() => toggleSelect(item.id)}
+                          />
+                        ) : (
+                          <VideoCard
+                            item={item}
+                            index={index}
+                            onOpen={() => { if (!selectMode) setLightboxIndex(index); else toggleSelect(item.id); }}
+                            selectMode={selectMode}
+                            selected={selected.has(item.id)}
+                            onToggleSelect={() => toggleSelect(item.id)}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand/70 px-5 py-4 sm:px-8">
+                <div className="font-sans text-[12px] text-stone">
+                  {selectMode && selectedInGroup.length > 0 ? `Выбрано: ${selectedInGroup.length}` : "Нажмите на фото для просмотра"}
+                </div>
+                <div className="flex items-center gap-3">
+                  {selectMode && (
+                    <button type="button" onClick={selectAllInGroup} className="font-sans text-[12px] text-stone underline decoration-sand underline-offset-4 hover:text-ink">
+                      Выбрать всё
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleDownloadSelected}
+                    className="inline-flex items-center gap-2 bg-ink px-5 py-3 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-ivory hover:bg-bark"
+                  >
+                    <Download className="h-4 w-4" />
+                    {selectMode && selectedInGroup.length > 0 ? `Скачать выбранные (${selectedInGroup.length})` : "Скачать альбом"}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <Lightbox
+        items={items}
+        index={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onIndexChange={setLightboxIndex}
+      />
+    </section>
+  );
+}
+
+function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: number; onOpen: () => void }) {
+  const cover = group.cover;
+  return (
+    <motion.button
+      type="button"
+      onClick={onOpen}
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "-50px" }}
+      transition={{ duration: 0.7, delay: Math.min(index * 0.06, 0.4), ease: [0.22, 1, 0.36, 1] }}
+      className="group relative block w-full overflow-hidden bg-[#d8d0c2] text-left"
+      style={{ aspectRatio: "4 / 5" }}
+    >
+      {cover ? (
+        cover.kind === "photo" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={cover.src}
+            alt={group.title || "Альбом"}
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-[1.03]"
+            style={{ backgroundColor: "#ddd5c8" }}
+          />
+        ) : (
+          <video
+            src={`${cover.src}#t=0.1`}
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-[1.03]"
+            muted
+            playsInline
+            preload="metadata"
+          />
+        )
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#d8d0c2] text-stone">
+          <Images className="h-10 w-10" strokeWidth={1} />
+        </div>
+      )}
+
+      <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-black/10" />
+      <div className="absolute inset-x-0 top-0 p-5 sm:p-6">
+        <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.28em] text-white/80">Альбом</p>
+        <h3 className="mt-2 font-serif text-3xl font-medium leading-tight tracking-tight text-white sm:text-4xl">
+          {group.title || "Без названия"}
+        </h3>
+      </div>
+      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-5 sm:p-6">
+        <span className="inline-flex items-center gap-2 bg-white/14 px-3 py-2 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-white backdrop-blur-sm">
+          <Images className="h-3.5 w-3.5" />
+          {group.count} {plural(group.count, "файл", "файла", "файлов")}
+        </span>
+        <span className="font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-white/85 transition-transform duration-300 group-hover:translate-x-1">
+          Открыть →
+        </span>
+      </div>
+    </motion.button>
+  );
+}
+
+function plural(n: number, one: string, few: string, many: string) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 19) return many;
+  if (mod10 === 1) return one;
+  if (mod10 >= 2 && mod10 <= 4) return few;
+  return many;
+}
