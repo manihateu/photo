@@ -54,7 +54,7 @@ export async function buildGalleryGroups(): Promise<GalleryGroup[]> {
         title: g.title,
         coverId: g.cover_media_id,
         cover: coverFor(g.cover_media_id, media),
-        count: media.length,
+        count: media?.length || 0,
         media,
       };
     })

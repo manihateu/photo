@@ -683,7 +683,7 @@ function GroupEditor({
         </div>
       )}
 
-      {media.length === 0 ? (
+      {media?.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <p className="font-serif text-3xl text-[#5A534B]">В альбоме пока пусто</p>
           <p className="mt-3 font-sans text-[14px] leading-7 text-[#7A7168]">
@@ -740,7 +740,7 @@ function GroupEditor({
                   <p className="mt-1 font-sans text-[11px] text-[#8A8075]">{formatBytes(item.size)}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-1">
                     <button onClick={() => onMoveMedia(item.id, -1)} disabled={idx === 0} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Раньше"><ChevronUp className="h-4 w-4" /></button>
-                    <button onClick={() => onMoveMedia(item.id, 1)} disabled={idx === media.length - 1} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Позже"><ChevronDown className="h-4 w-4" /></button>
+                    <button onClick={() => onMoveMedia(item.id, 1)} disabled={idx === (media?.length || 0) - 1} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Позже"><ChevronDown className="h-4 w-4" /></button>
                     <button onClick={() => onSetCover(item.id)} className={`p-1.5 ${isCover ? "text-[#B89B5E]" : "text-[#7A7168] hover:text-[#2B2520]"}`} title="Сделать обложкой"><Star className="h-4 w-4" /></button>
                     <button onClick={() => onDeleteMedia(item)} className="ml-auto p-1.5 text-[#A14A3B]/70 hover:text-[#A14A3B]" title="Удалить"><Trash2 className="h-4 w-4" /></button>
                   </div>
