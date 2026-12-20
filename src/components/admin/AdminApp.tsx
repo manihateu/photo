@@ -694,7 +694,7 @@ function GroupEditor({
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-4 p-5 sm:p-6 md:grid-cols-3 xl:grid-cols-4">
-          {media.map((item, idx) => {
+          {media && media.length > 0 ? media.map((item, idx) => {
             const isCover = group.cover_media_id === item.id || (!group.cover_media_id && idx === 0);
             return (
               <div
@@ -747,7 +747,7 @@ function GroupEditor({
                 </div>
               </div>
             );
-          })}
+          }) : null}
         </div>
       )}
     </div>
