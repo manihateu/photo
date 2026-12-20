@@ -1,11 +1,10 @@
-# syntax=docker/dockerfile:1
 FROM node:24-alpine AS base
 WORKDIR /app
 RUN corepack enable && corepack prepare yarn@1.22.22 --activate
 
 FROM base AS deps
 COPY package.json yarn.lock ./
-RUN yarn install --frozen-lockfile
+RUN yarn install --frozen-lockfile --ignore-scripts
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
