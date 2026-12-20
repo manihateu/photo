@@ -97,7 +97,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
     const data = await api<{ group: Group; media: Media[] }>(`/api/admin/groups/${groupId}`);
     setMedia(data.media);
     setSelectedIds(new Set());
-    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, ...data.group, count: data.media.length || 0 } : g)));
+    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, ...data.group, count: data?.media?.length || 0 } : g)));
   };
 
   useEffect(() => {
