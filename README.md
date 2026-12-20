@@ -59,16 +59,15 @@ docker compose up --build -d
 
 ## Локальный запуск без Docker
 
-Требования: Node.js 24+ (Yarn через Corepack), запущенный PostgreSQL и MinIO.
+Требования: Node.js 24+, npm, запущенный PostgreSQL и MinIO.
 
 1. `cp .env.example .env` и задайте `DATABASE_URL` (пример есть в `.env.example`).
 2. Убедитесь, что PostgreSQL и MinIO доступны.
 3. Установите зависимости и запустите:
 
 ```bash
-corepack enable
-yarn install
-yarn dev
+npm install
+npm run dev
 ```
 
 ## Конфигурация
