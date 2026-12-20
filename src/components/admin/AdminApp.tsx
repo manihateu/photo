@@ -653,7 +653,7 @@ function GroupEditor({
           <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.24em] text-[#8A8075]">Альбом</p>
           <h2 className="mt-2 font-serif text-4xl font-medium tracking-tight text-[#2B2520]">{group.title || "Без названия"}</h2>
           <p className="mt-2 font-sans text-[13px] text-[#7A7168]">
-            {media?.length || 0} {plural(media?.length || 0, "файл", "файла", "файлов")} · файлы хранятся в MinIO, информация — в PostgreSQL
+            {media?.length ?? 0} {plural(media?.length ?? 0, "файл", "файла", "файлов")} · файлы хранятся в MinIO, информация — в PostgreSQL
           </p>
         </div>
         {!isInbox && (
