@@ -4,7 +4,6 @@ import { ZipArchive } from "archiver";
 import { getMedia, listAllMedia } from "@/lib/db";
 import { getObjectStream } from "@/lib/minio";
 
-
 function sanitizeName(name: string) {
   return name.replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim() || "file";
 }
@@ -31,7 +30,7 @@ async function buildArchive(ids: string[], all?: string | null) {
     for (const item of items) {
       const stream = await getObjectStream(item.object_key);
       const safe = sanitizeName(item.filename || `${item.id}`);
-      archive.addFile(stream as any, { name: safe, date: item.created_at ? new Date(item.created_at) : new Date() });
+      archive.append(stream as any, { name: safe, date: item.created_at ? new Date(item.created_at) : new Date() });
     }
     await archive.finalize();
   })();

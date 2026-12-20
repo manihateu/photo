@@ -22,13 +22,17 @@ export const metadata: Metadata = {
   description: `${wedding.tagline} Смотрите и скачивайте фотографии и видео со свадьбы ${wedding.name1} и ${wedding.name2}.`,
 };
 
-export default function RootLayout(props: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html
       lang="ru"
       className={`${display.variable} ${body.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col">{props.children}</body>
+      <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );
 }

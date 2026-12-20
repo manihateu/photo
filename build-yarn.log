@@ -1,0 +1,9 @@
+﻿yarn run v1.22.22
+$ node -e "process.exit(0)"
+$ next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 3.7s
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...

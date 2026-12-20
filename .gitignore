@@ -57,3 +57,8 @@ next-env.d.ts
 build.log
 build.stdout.log
 build.stderr.log
+
+# npm (project uses yarn)
+package-lock.json
+
+.yarn-cache/
