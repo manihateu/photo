@@ -1,17 +1,17 @@
 FROM node:24-alpine AS base
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
+RUN corepack enable && corepack prepare yarn@1.22.22 --activate
 
 FROM base AS deps
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY package.json yarn.lock ./
+RUN yarn install --frozen-lockfile --ignore-scripts
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN mkdir -p /app/public
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+RUN yarn build
 
 FROM base AS runner
 ENV NODE_ENV=production

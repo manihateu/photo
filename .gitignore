@@ -54,6 +54,12 @@ next-env.d.ts
 /data/app.db-wal
 
 # local build logs
-build*.log
+build.log
+build.stdout.log
+build.stderr.log
 
-# npm
+# npm (project uses yarn)
+package-lock.json
+
+.yarn-cache*/
+.yarn-cache/
