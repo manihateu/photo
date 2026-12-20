@@ -44,9 +44,6 @@ export default function SiteHeader({ hasHeroPhoto }: { hasHeroPhoto: boolean }) 
           <a href="#download" className="transition-opacity hover:opacity-60">
             Скачать
           </a>
-          <a href="/admin" className="transition-opacity hover:opacity-60">
-            Админка
-          </a>
         </nav>
       </div>
     </header>

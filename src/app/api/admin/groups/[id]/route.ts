@@ -11,7 +11,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const group = await getGroup(id);
   if (!group) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const media = await listMediaByGroup(id);
-  return NextResponse.json({ group: { ...group, media } });
+  return NextResponse.json({ group, media });
 }
 
 export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {

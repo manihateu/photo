@@ -87,7 +87,7 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
           <div className="border border-sand/80 bg-linen/60 px-6 py-16 text-center">
             <p className="font-serif text-3xl text-ink/80">Скоро здесь появятся фото</p>
             <p className="mx-auto mt-4 max-w-md font-sans text-[14px] leading-7 text-stone">
-              Альбомы ещё не добавлены. Зайдите в <a href="/admin" className="underline decoration-sand underline-offset-4 hover:text-ink">админку</a>, чтобы загрузить первые моменты.
+              Альбомы пока не добавлены — скоро здесь появятся первые моменты.
             </p>
           </div>
         ) : (
