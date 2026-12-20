@@ -1,6 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
-import fs from "node:fs";
-import path from "node:path";
+import { Pool } from "pg";
 
 export type GroupRow = {
   id: string;
@@ -25,177 +23,266 @@ export type MediaRow = {
   created_at: string;
 };
 
-const DB_PATH = process.env.DATABASE_PATH
-  ? path.resolve(process.env.DATABASE_PATH)
-  : path.join(process.cwd(), "data", "app.db");
-
-let _db: DatabaseSync | null = null;
-
-export function getDb(): DatabaseSync {
-  if (_db) return _db;
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  const db = new DatabaseSync(DB_PATH);
-  db.exec("PRAGMA journal_mode = WAL;");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS groups (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL DEFAULT '',
-      cover_media_id TEXT,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS media (
-      id TEXT PRIMARY KEY,
-      group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK(kind IN ('photo','video')),
-      object_key TEXT NOT NULL,
-      filename TEXT NOT NULL,
-      mime TEXT NOT NULL DEFAULT '',
-      size INTEGER NOT NULL DEFAULT 0,
-      width INTEGER,
-      height INTEGER,
-      duration REAL,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_media_group ON media(group_id, sort_order);
-    CREATE INDEX IF NOT EXISTS idx_groups_sort ON groups(sort_order);
-  `);
-  _db = db;
-  return db;
+declare global {
+  // eslint-disable-next-line no-var
+  var __weddingPool: Pool | undefined;
+  // eslint-disable-next-line no-var
+  var __weddingSchemaReady: Promise<void> | undefined;
 }
 
-export function uid(): string {
-  return crypto.randomUUID();
+function getPool(): Pool {
+  if (!globalThis.__weddingPool) {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+      throw new Error("DATABASE_URL is not set");
+    }
+    globalThis.__weddingPool = new Pool({
+      connectionString,
+      max: 10,
+    });
+  }
+  return globalThis.__weddingPool;
 }
 
-export function listGroups(): GroupRow[] {
-  return getDb()
-    .prepare("SELECT * FROM groups ORDER BY sort_order ASC, created_at ASC")
-    .all() as unknown as GroupRow[];
+async function ensureSchema(): Promise<void> {
+  if (!globalThis.__weddingSchemaReady) {
+    globalThis.__weddingSchemaReady = (async () => {
+      const pool = getPool();
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS groups (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          cover_media_id TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS media (
+          id TEXT PRIMARY KEY,
+          group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK(kind IN ('photo','video')),
+          object_key TEXT NOT NULL,
+          filename TEXT NOT NULL,
+          mime TEXT NOT NULL DEFAULT '',
+          size BIGINT NOT NULL DEFAULT 0,
+          width INTEGER,
+          height INTEGER,
+          duration DOUBLE PRECISION,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_media_group ON media(group_id, sort_order, created_at);`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_groups_sort ON groups(sort_order, created_at);`);
+    })().catch((err) => {
+      // Allow retry on next call if init failed (e.g. DB not ready yet).
+      globalThis.__weddingSchemaReady = undefined;
+      throw err;
+    });
+  }
+  return globalThis.__weddingSchemaReady;
 }
 
-export function getGroup(id: string): GroupRow | undefined {
-  return getDb().prepare("SELECT * FROM groups WHERE id = ?").get(id) as unknown as GroupRow | undefined;
+function normalizeMediaRow(row: any): MediaRow {
+  return {
+    ...row,
+    size: typeof row.size === "string" ? Number(row.size) : row.size,
+    width: row.width == null ? null : Number(row.width),
+    height: row.height == null ? null : Number(row.height),
+    duration: row.duration == null ? null : Number(row.duration),
+    sort_order: Number(row.sort_order),
+    created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+  };
 }
 
-export function createGroup(title: string): GroupRow {
-  const db = getDb();
-  const id = uid();
-  const max = db.prepare("SELECT COALESCE(MAX(sort_order), -1) as m FROM groups").get() as unknown as { m: number };
-  db.prepare("INSERT INTO groups (id, title, sort_order) VALUES (?, ?, ?)").run(id, title, Number(max.m) + 1);
-  return getGroup(id)!;
+function normalizeGroupRow(row: any): GroupRow {
+  return {
+    ...row,
+    sort_order: Number(row.sort_order),
+    created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+  };
 }
 
-export function updateGroup(id: string, fields: { title?: string; cover_media_id?: string | null; sort_order?: number }) {
-  const current = getGroup(id);
+async function db() {
+  await ensureSchema();
+  return getPool();
+}
+
+export function uid(prefix = ""): string {
+  return prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-6);
+}
+
+export async function listGroups(): Promise<GroupRow[]> {
+  const pool = await db();
+  const { rows } = await pool.query(
+    "SELECT * FROM groups ORDER BY sort_order ASC, created_at ASC"
+  );
+  return rows.map(normalizeGroupRow);
+}
+
+export async function getGroup(id: string): Promise<GroupRow | undefined> {
+  const pool = await db();
+  const { rows } = await pool.query("SELECT * FROM groups WHERE id = $1", [id]);
+  return rows[0] ? normalizeGroupRow(rows[0]) : undefined;
+}
+
+export async function createGroup(title: string): Promise<GroupRow> {
+  const pool = await db();
+  const id = uid("g_");
+  const { rows } = await pool.query<{ max: number | null }>(
+    "SELECT COALESCE(MAX(sort_order), -1) as max FROM groups"
+  );
+  const sort = Number(rows[0]?.max ?? -1) + 1;
+  const { rows: created } = await pool.query(
+    "INSERT INTO groups (id, title, sort_order) VALUES ($1, $2, $3) RETURNING *",
+    [id, title, sort]
+  );
+  return normalizeGroupRow(created[0]);
+}
+
+export async function updateGroup(
+  id: string,
+  fields: { title?: string; cover_media_id?: string | null; sort_order?: number }
+): Promise<GroupRow | undefined> {
+  const current = await getGroup(id);
   if (!current) return undefined;
   const next = {
     title: fields.title ?? current.title,
     cover_media_id: fields.cover_media_id === undefined ? current.cover_media_id : fields.cover_media_id,
     sort_order: fields.sort_order ?? current.sort_order,
   };
-  getDb().prepare("UPDATE groups SET title=?, cover_media_id=?, sort_order=? WHERE id=?").run(
-    next.title,
-    next.cover_media_id,
-    next.sort_order,
-    id,
+  const pool = await db();
+  const { rows } = await pool.query(
+    "UPDATE groups SET title=$1, cover_media_id=$2, sort_order=$3 WHERE id=$4 RETURNING *",
+    [next.title, next.cover_media_id, next.sort_order, id]
   );
-  return getGroup(id);
+  return rows[0] ? normalizeGroupRow(rows[0]) : undefined;
 }
 
-export function deleteGroup(id: string) {
-  getDb().prepare("DELETE FROM groups WHERE id = ?").run(id);
+export async function deleteGroup(id: string): Promise<void> {
+  const pool = await db();
+  await pool.query("DELETE FROM groups WHERE id = $1", [id]);
 }
 
-export function listMediaByGroup(groupId: string): MediaRow[] {
-  return getDb()
-    .prepare("SELECT * FROM media WHERE group_id = ? ORDER BY sort_order ASC, created_at ASC")
-    .all(groupId) as unknown as MediaRow[];
+export async function listMediaByGroup(groupId: string): Promise<MediaRow[]> {
+  const pool = await db();
+  const { rows } = await pool.query(
+    "SELECT * FROM media WHERE group_id = $1 ORDER BY sort_order ASC, created_at ASC",
+    [groupId]
+  );
+  return rows.map(normalizeMediaRow);
 }
 
-export function listAllMedia(): MediaRow[] {
-  return getDb()
-    .prepare("SELECT * FROM media ORDER BY group_id ASC, sort_order ASC, created_at ASC")
-    .all() as unknown as MediaRow[];
+export async function listAllMedia(): Promise<MediaRow[]> {
+  const pool = await db();
+  const { rows } = await pool.query(
+    "SELECT * FROM media ORDER BY created_at ASC"
+  );
+  return rows.map(normalizeMediaRow);
 }
 
-export function getMedia(id: string): MediaRow | undefined {
-  return getDb().prepare("SELECT * FROM media WHERE id = ?").get(id) as unknown as MediaRow | undefined;
+export async function getMedia(id: string): Promise<MediaRow | undefined> {
+  const pool = await db();
+  const { rows } = await pool.query("SELECT * FROM media WHERE id = $1", [id]);
+  return rows[0] ? normalizeMediaRow(rows[0]) : undefined;
 }
 
-export function createMedia(row: Omit<MediaRow, "id" | "created_at" | "sort_order"> & { sort_order?: number }): MediaRow {
-  const db = getDb();
-  const id = uid();
-  const max = db
-    .prepare("SELECT COALESCE(MAX(sort_order), -1) as m FROM media WHERE group_id = ?")
-    .get(row.group_id) as unknown as { m: number };
-  const sort = row.sort_order ?? (Number(max.m) + 1);
-  db.prepare(
+export async function createMedia(
+  row: Omit<MediaRow, "id" | "created_at" | "sort_order"> & { sort_order?: number }
+): Promise<MediaRow> {
+  const pool = await db();
+  const id = uid("m_");
+  let sort = row.sort_order;
+  if (sort == null) {
+    const { rows } = await pool.query<{ max: number | null }>(
+      "SELECT COALESCE(MAX(sort_order), -1) as max FROM media WHERE group_id = $1",
+      [row.group_id]
+    );
+    sort = Number(rows[0]?.max ?? -1) + 1;
+  }
+  const { rows } = await pool.query(
     `INSERT INTO media (id, group_id, kind, object_key, filename, mime, size, width, height, duration, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    row.group_id,
-    row.kind,
-    row.object_key,
-    row.filename,
-    row.mime,
-    row.size,
-    row.width ?? null,
-    row.height ?? null,
-    row.duration ?? null,
-    sort,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [
+      id,
+      row.group_id,
+      row.kind,
+      row.object_key,
+      row.filename,
+      row.mime,
+      row.size,
+      row.width ?? null,
+      row.height ?? null,
+      row.duration ?? null,
+      sort,
+    ]
   );
-  return getMedia(id)!;
+  return normalizeMediaRow(rows[0]);
 }
 
-export function updateMedia(id: string, fields: Partial<Pick<MediaRow, "group_id" | "sort_order" | "width" | "height" | "duration" | "filename">>) {
-  const current = getMedia(id);
+export async function updateMedia(
+  id: string,
+  fields: Partial<Pick<MediaRow, "group_id" | "sort_order" | "width" | "height" | "duration" | "filename">>
+): Promise<MediaRow | undefined> {
+  const current = await getMedia(id);
   if (!current) return undefined;
   const next = { ...current, ...fields };
-  getDb().prepare(
-    "UPDATE media SET group_id=?, sort_order=?, width=?, height=?, duration=?, filename=? WHERE id=?",
-  ).run(next.group_id, next.sort_order, next.width ?? null, next.height ?? null, next.duration ?? null, next.filename, id);
-  return getMedia(id);
+  const pool = await db();
+  const { rows } = await pool.query(
+    `UPDATE media
+     SET group_id=$1, sort_order=$2, width=$3, height=$4, duration=$5, filename=$6
+     WHERE id=$7 RETURNING *`,
+    [next.group_id, next.sort_order, next.width, next.height, next.duration, next.filename, id]
+  );
+  return rows[0] ? normalizeMediaRow(rows[0]) : undefined;
 }
 
-export function deleteMedia(id: string) {
-  getDb().prepare("DELETE FROM media WHERE id = ?").run(id);
+export async function deleteMedia(id: string): Promise<void> {
+  const pool = await db();
+  await pool.query("DELETE FROM media WHERE id = $1", [id]);
 }
 
-export function reorderGroups(orderedIds: string[]) {
-  const db = getDb();
-  const stmt = db.prepare("UPDATE groups SET sort_order = ? WHERE id = ?");
-  db.exec("BEGIN");
+export async function reorderGroups(orderedIds: string[]): Promise<void> {
+  const pool = await db();
+  const client = await pool.connect();
   try {
-    orderedIds.forEach((id, i) => stmt.run(i, id));
-    db.exec("COMMIT");
+    await client.query("BEGIN");
+    for (let i = 0; i < orderedIds.length; i++) {
+      await client.query("UPDATE groups SET sort_order=$1 WHERE id=$2", [i, orderedIds[i]]);
+    }
+    await client.query("COMMIT");
   } catch (e) {
-    db.exec("ROLLBACK");
+    await client.query("ROLLBACK");
     throw e;
+  } finally {
+    client.release();
   }
 }
 
-export function reorderMedia(groupId: string, orderedIds: string[]) {
-  const db = getDb();
-  const stmt = db.prepare("UPDATE media SET sort_order = ?, group_id = ? WHERE id = ?");
-  db.exec("BEGIN");
+export async function reorderMedia(groupId: string, orderedIds: string[]): Promise<void> {
+  const pool = await db();
+  const client = await pool.connect();
   try {
-    orderedIds.forEach((id, i) => stmt.run(i, groupId, id));
-    db.exec("COMMIT");
+    await client.query("BEGIN");
+    for (let i = 0; i < orderedIds.length; i++) {
+      await client.query("UPDATE media SET sort_order=$1 WHERE id=$2 AND group_id=$3", [i, orderedIds[i], groupId]);
+    }
+    await client.query("COMMIT");
   } catch (e) {
-    db.exec("ROLLBACK");
+    await client.query("ROLLBACK");
     throw e;
+  } finally {
+    client.release();
   }
 }
 
-export function getGroupMediaCounts(): Record<string, number> {
-  const rows = getDb()
-    .prepare("SELECT group_id, COUNT(*) as c FROM media GROUP BY group_id")
-    .all() as unknown as { group_id: string; c: number }[];
+export async function getGroupMediaCounts(): Promise<Record<string, number>> {
+  const pool = await db();
+  const { rows } = await pool.query<{ group_id: string; count: string }>(
+    "SELECT group_id, COUNT(*)::text as count FROM media GROUP BY group_id"
+  );
   const out: Record<string, number> = {};
-  for (const r of rows) out[r.group_id] = Number(r.c);
+  for (const r of rows) out[r.group_id] = Number(r.count);
   return out;
 }

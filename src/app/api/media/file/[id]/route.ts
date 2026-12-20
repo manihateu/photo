@@ -1,68 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getMedia } from "@/lib/db";
-import { getObjectStream, getObjectStat, getPartialObject } from "@/lib/minio";
-import { Readable } from "node:stream";
+import { getObjectStat, getObjectStream, getPartialObject } from "@/lib/minio";
 
 
-function sanitizeFilename(name: string) {
-  return name.replace(/[\\/"\r\n;]+/g, "_").slice(0, 200) || "file";
+function parseRange(range: string | null, size: number) {
+  if (!range || !range.startsWith("bytes=")) return null;
+  const [startStr, endStr] = range.replace("bytes=", "").split("-");
+  const start = startStr ? parseInt(startStr, 10) : 0;
+  const end = endStr ? parseInt(endStr, 10) : size - 1;
+  if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || end < start || start >= size) return null;
+  return { start, end: Math.min(end, size - 1) };
 }
 
-export async function GET(
-  request: NextRequest,
-  ctx: { params: Promise<{ id: string }> },
-) {
+export async function GET(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const item = getMedia(id);
+  const item = await getMedia(id);
   if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  let stat;
-  try {
-    stat = await getObjectStat(item.object_key);
-  } catch {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  const size = Number(stat.size ?? item.size ?? 0);
-  const contentType = item.mime || String(stat.metaData?.["content-type"] || "application/octet-stream");
-  const range = request.headers.get("range");
+  const stat = await getObjectStat(item.object_key);
+  const size = stat.size;
+  const contentType = item.mime || stat.metaData?.["content-type"] || "application/octet-stream";
+  const range = parseRange(request.headers.get("range"), size);
   const download = request.nextUrl.searchParams.get("download") === "1";
-  const disposition = `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(sanitizeFilename(item.filename))}`;
+
+  const baseHeaders: Record<string, string> = {
+    "Accept-Ranges": "bytes",
+    "Content-Type": contentType,
+    "Cache-Control": "private, max-age=3600",
+    "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(item.filename || item.id)}`,
+  };
 
   if (range) {
-    const match = /^bytes=(\d+)-(\d*)$/.exec(range);
-    if (!match) {
-      return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
-    }
-    const start = Number(match[1]);
-    const end = match[2] ? Number(match[2]) : size - 1;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= size || end >= size || start > end) {
-      return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
-    }
-    const length = end - start + 1;
-    const stream = await getPartialObject(item.object_key, start, length);
-    return new NextResponse(Readable.toWeb(stream as unknown as Readable) as unknown as BodyInit, {
+    const length = range.end - range.start + 1;
+    const stream = await getPartialObject(item.object_key, range.start, length);
+    return new NextResponse(stream as any, {
       status: 206,
       headers: {
-        "Content-Type": contentType,
+        ...baseHeaders,
+        "Content-Range": `bytes ${range.start}-${range.end}/${size}`,
         "Content-Length": String(length),
-        "Content-Range": `bytes ${start}-${end}/${size}`,
-        "Accept-Ranges": "bytes",
-        "Content-Disposition": disposition,
-        "Cache-Control": "private, max-age=3600",
       },
     });
   }
 
   const stream = await getObjectStream(item.object_key);
-  return new NextResponse(Readable.toWeb(stream as unknown as Readable) as unknown as BodyInit, {
+  return new NextResponse(stream as any, {
     status: 200,
-    headers: {
-      "Content-Type": contentType,
-      "Content-Length": String(size),
-      "Accept-Ranges": "bytes",
-      "Content-Disposition": disposition,
-      "Cache-Control": "private, max-age=3600",
-    },
+    headers: { ...baseHeaders, "Content-Length": String(size) },
   });
 }
