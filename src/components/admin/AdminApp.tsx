@@ -7,7 +7,7 @@ import {
   Film, FolderPlus, Pencil, Star, ArrowLeft, LoaderCircle,
   Layers, CheckSquare, Square,
 } from "lucide-react";
-import { INBOX_GROUP_ID, NEW_ALBUM_VALUE } from "@/lib/constants";
+import { INBOX_GROUP_ID } from "@/lib/constants";
 
 type Media = {
   id: string;
@@ -67,12 +67,15 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [mergeTitle, setMergeTitle] = useState("");
-  const [mergeTarget, setMergeTarget] = useState(NEW_ALBUM_VALUE);
+  const [showNewAlbum, setShowNewAlbum] = useState(false);
   const [merging, setMerging] = useState(false);
 
   const selectedGroup = useMemo(() => groups.find((g) => g.id === selectedGroupId) ?? null, [groups, selectedGroupId]);
   const isInbox = selectedGroupId === INBOX_GROUP_ID;
-  const albumOptions = useMemo(() => groups.filter((g) => g.id !== INBOX_GROUP_ID), [groups]);
+  const targetAlbums = useMemo(
+    () => groups.filter((g) => g.id !== INBOX_GROUP_ID && g.id !== selectedGroupId),
+    [groups, selectedGroupId]
+  );
 
   const showNotice = (type: "ok" | "err", text: string) => {
     setNotice({ type, text });
@@ -284,30 +287,27 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
     });
   };
 
-  const mergeSelected = async () => {
-    if (selectedIds.size === 0) {
-      showNotice("err", "Отметьте галочками файлы для объединения");
-      return;
-    }
+  const mergeSelected = async (targetGroupId: string | null) => {
+    if (selectedIds.size === 0) return;
     setMerging(true);
     try {
       const data = await api<{ group: Group; count: number }>("/api/admin/groups/merge", {
         method: "POST",
         body: JSON.stringify({
           ids: Array.from(selectedIds),
-          title: mergeTitle,
-          targetGroupId: mergeTarget === NEW_ALBUM_VALUE ? null : mergeTarget,
+          title: mergeTitle.trim() || undefined,
+          targetGroupId,
         }),
       });
       setSelectedIds(new Set());
       setMergeTitle("");
-      setMergeTarget(NEW_ALBUM_VALUE);
+      setShowNewAlbum(false);
       await loadGroups(true);
       setSelectedGroupId(data.group.id);
       await loadGroupMedia(data.group.id);
-      showNotice("ok", `Объединено в «${data.group.title}»`);
+      showNotice("ok", `Добавлено в «${data.group.title}»: ${data.count}`);
     } catch (e: any) {
-      showNotice("err", e.message || "Не удалось объединить");
+      showNotice("err", e.message || "Не удалось добавить в альбом");
     } finally {
       setMerging(false);
     }
@@ -478,50 +478,64 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
         </aside>
 
         <main className="min-w-0 border border-[#DDD5C9] bg-[#FBF8F3]">
-          {isInbox && selectedGroup && (
-            <section className="border-b border-[#DDD5C9] bg-[#F7F3ED] px-5 py-5 sm:px-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-[#8C7A5B]" />
-                  <p className="font-sans text-[12px] font-semibold uppercase tracking-[0.18em] text-[#2B2520]">
-                    Шаг 2 · Объединить в альбом
-                  </p>
-                </div>
-                <p className="font-sans text-[13px] text-[#7A7168]">Отмечено: {selectedIds.size}</p>
-              </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_auto]">
+          {selectedIds.size > 0 && (
+          <section className="sticky top-0 z-20 border-b border-[#DDD5C9] bg-[#F7F3ED] px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+              <p className="font-sans text-[12px] font-semibold uppercase tracking-[0.18em] text-[#2B2520]">
+                Выбрано: {selectedIds.size}
+              </p>
+              <span className="font-sans text-[12px] text-[#7A7168]">Добавить в:</span>
+              {targetAlbums.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => mergeSelected(g.id)}
+                  disabled={merging || busy === "upload"}
+                  className="border border-[#C9BCA8] bg-white px-3 py-2 font-sans text-[12px] font-medium text-[#2B2520] transition-colors hover:border-[#8C7A5B] hover:bg-[#F0EAE1] disabled:opacity-50"
+                >
+                  {g.title || "Без названия"}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShowNewAlbum((v) => !v)}
+                disabled={merging || busy === "upload"}
+                className="inline-flex items-center gap-1.5 border border-dashed border-[#8C7A5B] px-3 py-2 font-sans text-[12px] font-medium text-[#5A4A32] transition-colors hover:bg-[#F0EAE1] disabled:opacity-50"
+              >
+                <FolderPlus className="h-3.5 w-3.5" />
+                Новый альбом
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                disabled={merging}
+                className="ml-auto font-sans text-[12px] text-[#7A7168] underline underline-offset-4 hover:text-[#2B2520] disabled:opacity-50"
+              >
+                Снять выбор
+              </button>
+            </div>
+            {showNewAlbum && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
                 <input
+                  autoFocus
                   value={mergeTitle}
                   onChange={(e) => setMergeTitle(e.target.value)}
-                  disabled={mergeTarget !== NEW_ALBUM_VALUE}
-                  placeholder="Название нового альбома"
-                  className="w-full border border-[#D8D1C7] bg-white px-4 py-3 font-sans text-[13px] text-[#2B2520] outline-none focus:border-[#8C7A5B] disabled:bg-[#F0EAE1] disabled:text-[#8A8075]"
+                  placeholder="Название альбома"
+                  className="min-w-[220px] flex-1 border border-[#D8D1C7] bg-white px-4 py-2.5 font-sans text-[13px] text-[#2B2520] outline-none focus:border-[#8C7A5B]"
                 />
-                <select
-                  value={mergeTarget}
-                  onChange={(e) => setMergeTarget(e.target.value)}
-                  className="w-full border border-[#D8D1C7] bg-white px-4 py-3 font-sans text-[13px] text-[#2B2520] outline-none focus:border-[#8C7A5B]"
-                >
-                  <option value={NEW_ALBUM_VALUE}>+ Новый альбом</option>
-                  {albumOptions.map((g) => (
-                    <option key={g.id} value={g.id}>{g.title || "Без названия"} ({g.count ?? 0})</option>
-                  ))}
-                </select>
                 <button
-                  onClick={mergeSelected}
-                  disabled={selectedIds.size === 0 || merging || busy === "upload"}
-                  className="inline-flex items-center justify-center gap-2 bg-[#2B2520] px-5 py-3 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-[#F6F3EE] hover:bg-[#3A332C] disabled:opacity-50"
+                  type="button"
+                  onClick={() => mergeSelected(null)}
+                  disabled={merging || busy === "upload"}
+                  className="inline-flex items-center gap-2 bg-[#2B2520] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F6F3EE] hover:bg-[#3A332C] disabled:opacity-50"
                 >
                   {merging ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
-                  Объединить
+                  Создать и добавить
                 </button>
               </div>
-              <p className="mt-3 font-sans text-[12px] leading-6 text-[#7A7168]">
-                Если выбран «Новый альбом», введите имя выше (или оставьте пустым — будет «Новый альбом»).
-                Можно также добавить отмеченные файлы в существующий альбом.
-              </p>
-            </section>
-          )}
+            )}
+          </section>
+        )}
 
           {!selectedGroup ? (
             <div className="flex min-h-[420px] items-center justify-center px-6 py-16 text-center">
@@ -683,12 +697,12 @@ function GroupEditor({
         </div>
       )}
 
-      {media?.length === 0 ? (
+      {media.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <p className="font-serif text-3xl text-[#5A534B]">В альбоме пока пусто</p>
           <p className="mt-3 font-sans text-[14px] leading-7 text-[#7A7168]">
             {isInbox
-              ? "Загрузите фото и видео в блоке сверху, затем объедините похожие в альбом."
+              ? "Загрузите фото и видео в блоке сверху, затем отметьте галочками нужные и добавьте их в альбом."
               : "Загрузите фото и видео — они появятся на сайте в этом альбоме."}
           </p>
         </div>
@@ -701,7 +715,7 @@ function GroupEditor({
                 key={item.id}
                 className={
                   "group border border-[#DDD5C9] bg-white " +
-                  (isInbox && selectedIds.has(item.id) ? "ring-2 ring-[#8C7A5B]" : "")
+                  (selectedIds.has(item.id) ? "ring-2 ring-[#8C7A5B]" : "")
                 }
               >
                 <div className="relative aspect-[4/5] overflow-hidden bg-[#E8E1D6]">
@@ -714,16 +728,14 @@ function GroupEditor({
                       <Film className="relative h-8 w-8" />
                     </div>
                   )}
-                  {isInbox && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleSelect(item.id)}
-                      className="absolute left-2 top-2 z-10 bg-white/90 p-1.5 text-[#2B2520] shadow-sm"
-                      title={selectedIds.has(item.id) ? "Снять выбор" : "Выбрать для объединения"}
-                    >
-                      {selectedIds.has(item.id) ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onToggleSelect(item.id)}
+                    className="absolute left-2 top-2 z-10 bg-white/90 p-1.5 text-[#2B2520] shadow-sm"
+                    title={selectedIds.has(item.id) ? "Снять выбор" : "Выбрать для альбома"}
+                  >
+                    {selectedIds.has(item.id) ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
+                  </button>
                   <div className="absolute right-2 top-2 flex gap-2">
                     <span className="bg-black/45 px-2 py-1 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
                       {item.kind === "photo" ? "Фото" : "Видео"}
