@@ -61,4 +61,5 @@ build.stderr.log
 # npm (project uses yarn)
 package-lock.json
 
+.yarn-cache*/
 .yarn-cache/

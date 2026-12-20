@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { INBOX_GROUP_ID } from "./constants";
 
 export type GroupRow = {
   id: string;
@@ -75,6 +76,11 @@ async function ensureSchema(): Promise<void> {
       `);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_media_group ON media(group_id, sort_order, created_at);`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_groups_sort ON groups(sort_order, created_at);`);
+      await pool.query(
+        `INSERT INTO groups (id, title, sort_order) VALUES ($1, $2, -1)
+         ON CONFLICT (id) DO NOTHING`,
+        [INBOX_GROUP_ID, "Новые загрузки"]
+      );
     })().catch((err) => {
       // Allow retry on next call if init failed (e.g. DB not ready yet).
       globalThis.__weddingSchemaReady = undefined;
@@ -285,4 +291,83 @@ export async function getGroupMediaCounts(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   for (const r of rows) out[r.group_id] = Number(r.count);
   return out;
+}
+
+
+export async function mergeMediaIntoAlbum(
+  ids: string[],
+  targetGroupId: string | null,
+  newTitle?: string
+): Promise<GroupRow | undefined> {
+  const pool = await db();
+  const client = await pool.connect();
+  let groupId = targetGroupId;
+  try {
+    await client.query("BEGIN");
+
+    if (!groupId) {
+      const { rows: maxRows } = await client.query<{ max: number | null }>(
+        "SELECT COALESCE(MAX(sort_order), -1) as max FROM groups"
+      );
+      const sort = Number(maxRows[0]?.max ?? -1) + 1;
+      const id = uid("g_");
+      const title = (newTitle || "").trim().slice(0, 120) || "Новый альбом";
+      await client.query(
+        "INSERT INTO groups (id, title, sort_order) VALUES ($1, $2, $3)",
+        [id, title, sort]
+      );
+      groupId = id;
+    }
+
+    if (!groupId || groupId === INBOX_GROUP_ID) {
+      await client.query("ROLLBACK");
+      return undefined;
+    }
+
+    const { rows: exists } = await client.query("SELECT id FROM groups WHERE id = $1", [groupId]);
+    if (!exists[0]) {
+      await client.query("ROLLBACK");
+      return undefined;
+    }
+
+    if (ids.length > 0) {
+      const { rows: maxRows } = await client.query<{ max: number | null }>(
+        "SELECT COALESCE(MAX(sort_order), -1) as max FROM media WHERE group_id = $1",
+        [groupId]
+      );
+      let sort = Number(maxRows[0]?.max ?? -1) + 1;
+      for (const mediaId of Array.from(new Set(ids)).filter(Boolean)) {
+        await client.query(
+          "UPDATE media SET group_id=$1, sort_order=$2 WHERE id=$3 AND group_id<>$1",
+          [groupId, sort++, mediaId]
+        );
+      }
+      await client.query(
+        "UPDATE groups SET cover_media_id=NULL WHERE id=$1 AND cover_media_id = ANY($2::text[])",
+        [INBOX_GROUP_ID, ids]
+      );
+      const { rows: groupRows } = await client.query<{ cover_media_id: string | null }>(
+        "SELECT cover_media_id FROM groups WHERE id=$1",
+        [groupId]
+      );
+      if (!groupRows[0]?.cover_media_id) {
+        const { rows: first } = await client.query<{ id: string }>(
+          "SELECT id FROM media WHERE group_id=$1 ORDER BY sort_order ASC LIMIT 1",
+          [groupId]
+        );
+        if (first[0]) {
+          await client.query("UPDATE groups SET cover_media_id=$1 WHERE id=$2", [first[0].id, groupId]);
+        }
+      }
+    }
+
+    await client.query("COMMIT");
+    const { rows } = await client.query("SELECT * FROM groups WHERE id = $1", [groupId]);
+    return rows[0] ? normalizeGroupRow(rows[0]) : undefined;
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
 }

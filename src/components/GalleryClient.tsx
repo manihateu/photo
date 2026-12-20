@@ -222,6 +222,13 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
 
 function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: number; onOpen: () => void }) {
   const cover = group.cover;
+  const photos = group.media.filter((m) => m.kind === "photo").length;
+  const videos = group.media.filter((m) => m.kind === "video").length;
+  const badge = photos && videos
+    ? `${photos} фото · ${videos} видео`
+    : videos
+      ? `${videos} видео`
+      : `${photos} фото`;
   return (
     <motion.button
       type="button"
@@ -269,7 +276,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-5 sm:p-6">
         <span className="inline-flex items-center gap-2 bg-white/14 px-3 py-2 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-white backdrop-blur-sm">
           <Images className="h-3.5 w-3.5" />
-          {group.count} {plural(group.count, "файл", "файла", "файлов")}
+          {badge}
         </span>
         <span className="font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-white/85 transition-transform duration-300 group-hover:translate-x-1">
           Открыть →

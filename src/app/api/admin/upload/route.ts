@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { getGroup, createMedia } from "@/lib/db";
+import { INBOX_GROUP_ID } from "@/lib/constants";
 import { uploadObject, objectKeyFor } from "@/lib/minio";
 
 
@@ -17,7 +18,8 @@ function detectKind(mime: string, name: string): "photo" | "video" | null {
 export async function POST(request: NextRequest) {
   if (!(await isAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const form = await request.formData();
-  const groupId = String(form.get("groupId") || "");
+  const requestedGroupId = String(form.get("groupId") || "");
+  const groupId = requestedGroupId || INBOX_GROUP_ID;
   const group = await getGroup(groupId);
   if (!group) return NextResponse.json({ error: "Group not found" }, { status: 404 });
 
