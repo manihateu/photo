@@ -6,7 +6,7 @@ import { Images, X, Download, CheckSquare, Square, ChevronLeft } from "lucide-re
 import PhotoCard from "@/components/PhotoCard";
 import VideoCard from "@/components/VideoCard";
 import Lightbox from "@/components/Lightbox";
-import { submitArchiveByIds } from "@/lib/download";
+import { submitArchiveByIds, triggerDownload } from "@/lib/download";
 import type { GalleryGroup, MediaItem } from "@/lib/types";
 
 export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
@@ -33,8 +33,13 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
   const selectAllInGroup = () => setSelected(new Set(items.map((m) => m.id)));
 
   const handleDownloadSelected = () => {
-    const ids = (selectedInGroup.length > 0 ? selectedInGroup : items).map((m) => m.id);
-    submitArchiveByIds(ids);
+    const chosen = selectedInGroup.length > 0 ? selectedInGroup : items;
+    if (chosen.length === 0) return;
+    if (chosen.length === 1) {
+      triggerDownload(chosen[0].src);
+      return;
+    }
+    submitArchiveByIds(chosen.map((m) => m.id));
   };
 
   const closeGroup = () => {
@@ -73,7 +78,7 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
               Моменты этого дня
             </h2>
             <p className="mt-4 max-w-xl font-sans text-[15px] leading-7 text-stone">
-              Нажмите на альбом, чтобы посмотреть все фото и видео. Можно открыть в полном размере и скачать.
+              Нажмите на альбом, чтобы посмотреть фото и видео. Внутри можно отметить файлы галочками и скачать выбранные, либо скачать альбом целиком.
             </p>
           </div>
         </div>
@@ -135,7 +140,7 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
                   <button
                     type="button"
                     onClick={() => { setSelectMode((v) => !v); if (selectMode) clearSelection(); }}
-                    className={`hidden sm:inline-flex items-center gap-2 border px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors ${
+                    className={`inline-flex items-center gap-2 border px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors ${
                       selectMode ? "border-ink bg-ink text-ivory" : "border-sand bg-transparent text-ink hover:border-stone"
                     }`}
                   >

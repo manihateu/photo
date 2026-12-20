@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { Download, ImageDown, Film, LoaderCircle } from "lucide-react";
-import { downloadAll } from "@/lib/download";
+import { downloadAll, type ArchiveKind } from "@/lib/download";
 
 export default function DownloadAllSection({
   photosCount,
@@ -12,14 +12,15 @@ export default function DownloadAllSection({
   photosCount: number;
   videosCount: number;
 }) {
-  const [loading, setLoading] = useState<"photos" | "videos" | null>(null);
+  const [loading, setLoading] = useState<ArchiveKind | null>(null);
+  const total = photosCount + videosCount;
 
-  if (photosCount === 0 && videosCount === 0) return null;
+  if (total === 0) return null;
 
-  const handle = (kind: "photos" | "videos") => {
+  const handle = (kind: ArchiveKind) => {
     setLoading(kind);
     downloadAll(kind);
-    window.setTimeout(() => setLoading(null), 1500);
+    window.setTimeout(() => setLoading(null), 1800);
   };
 
   return (
@@ -38,42 +39,60 @@ export default function DownloadAllSection({
           Заберите всё с собой
         </h2>
         <p className="mx-auto mt-5 max-w-xl font-sans text-[15px] leading-7 text-stone">
-          Можно скачать все фотографии и видео целиком — они соберутся в аккуратный zip-архив
-          и скачаются обычной загрузкой браузера.
+          Скачайте сразу все фото и видео одним архивом. Можноalso выбрать только фотографии
+          или только видео. Отдельные файлы удобно отмечать галочками внутри альбома.
         </p>
 
-        <div className="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
-          {photosCount > 0 && (
-            <button
-              type="button"
-              onClick={() => handle("photos")}
-              disabled={loading !== null}
-              className="inline-flex min-w-[240px] items-center justify-center gap-3 bg-ink px-8 py-4 font-sans text-[11px] font-semibold uppercase tracking-[0.22em] text-ivory transition-colors hover:bg-bark disabled:cursor-wait disabled:opacity-70"
-            >
-              {loading === "photos" ? (
-                <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={1.5} />
-              ) : (
-                <ImageDown className="h-4 w-4" strokeWidth={1.5} />
-              )}
-              <span>Все фото · {photosCount}</span>
-            </button>
-          )}
-          {videosCount > 0 && (
-            <button
-              type="button"
-              onClick={() => handle("videos")}
-              disabled={loading !== null}
-              className="inline-flex min-w-[240px] items-center justify-center gap-3 border border-ink/25 bg-transparent px-8 py-4 font-sans text-[11px] font-semibold uppercase tracking-[0.22em] text-ink transition-colors hover:border-ink hover:bg-ink/[0.03] disabled:cursor-wait disabled:opacity-70"
-            >
-              {loading === "videos" ? (
-                <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={1.5} />
-              ) : (
-                <Film className="h-4 w-4" strokeWidth={1.5} />
-              )}
-              <span>Все видео · {videosCount}</span>
-            </button>
-          )}
+        <div className="mt-10 flex justify-center">
+          <button
+            type="button"
+            onClick={() => handle("all")}
+            disabled={loading !== null}
+            className="inline-flex min-w-[280px] items-center justify-center gap-3 bg-ink px-8 py-4 font-sans text-[11px] font-semibold uppercase tracking-[0.22em] text-ivory transition-colors hover:bg-bark disabled:cursor-wait disabled:opacity-70"
+          >
+            {loading === "all" ? (
+              <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+            ) : (
+              <Download className="h-4 w-4" strokeWidth={1.5} />
+            )}
+            <span>Скачать всё · {total}</span>
+          </button>
         </div>
+
+        {(photosCount > 0 || videosCount > 0) && (
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            {photosCount > 0 && (
+              <button
+                type="button"
+                onClick={() => handle("photos")}
+                disabled={loading !== null}
+                className="inline-flex items-center justify-center gap-2 border border-ink/25 px-5 py-3 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-ink transition-colors hover:border-ink hover:bg-ink/[0.03] disabled:cursor-wait disabled:opacity-70"
+              >
+                {loading === "photos" ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+                ) : (
+                  <ImageDown className="h-4 w-4" strokeWidth={1.5} />
+                )}
+                <span>Все фото · {photosCount}</span>
+              </button>
+            )}
+            {videosCount > 0 && (
+              <button
+                type="button"
+                onClick={() => handle("videos")}
+                disabled={loading !== null}
+                className="inline-flex items-center justify-center gap-2 border border-ink/25 px-5 py-3 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-ink transition-colors hover:border-ink hover:bg-ink/[0.03] disabled:cursor-wait disabled:opacity-70"
+              >
+                {loading === "videos" ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+                ) : (
+                  <Film className="h-4 w-4" strokeWidth={1.5} />
+                )}
+                <span>Все видео · {videosCount}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         <p className="mt-8 flex items-center justify-center gap-2 font-sans text-[12px] tracking-[0.04em] text-stone/80">
           <Download className="h-3.5 w-3.5" strokeWidth={1.5} />

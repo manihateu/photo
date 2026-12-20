@@ -68,7 +68,7 @@ export default function PhotoCard({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); triggerDownload(item.src); }}
-          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center bg-black/25 text-white opacity-0 backdrop-blur-sm transition-all duration-300 hover:bg-black/45 group-hover:opacity-100 focus:opacity-100"
+          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center bg-black/25 text-white opacity-100 backdrop-blur-sm transition-all duration-300 hover:bg-black/45 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
           aria-label={`Скачать ${item.filename}`}
           title="Скачать"
         >
