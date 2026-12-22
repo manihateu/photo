@@ -59,16 +59,17 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Copy docker-compose.yml to server
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          password: ${{ secrets.SERVER_PASSWORD }}
-          port: ${{ secrets.SERVER_PORT || 7819 }}
-          source: "docker-compose.yml"
-          target: "/home/photo"
-          overwrite: true
-          strip_components: 0
+        env:
+          SSHPASS: ${{ secrets.SERVER_PASSWORD }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || 7819 }}
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y sshpass
+          SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${SERVER_PORT}"
+          sshpass -e ssh $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" \
+            "mkdir -p /home/photo && cat > /home/photo/docker-compose.yml" < docker-compose.yml
 
       - name: Deploy on server
         uses: appleboy/ssh-action@v1.2.2
@@ -99,15 +100,12 @@ jobs:
             # .env: создаём/обновляем из секрета PROD_ENV_FILE.
             # Если секрета нет — создаём только при первом деплое (с дефолтами).
             if [ -n "${PROD_ENV_FILE:-}" ]; then
-              printf '%s' "${PROD_ENV_FILE}" > .env
+              printf '%s\n' "${PROD_ENV_FILE}" > .env
               echo ".env updated from PROD_ENV_FILE secret"
             elif [ ! -f .env ]; then
               cat > .env <<'ENV'
             ADMIN_PASSWORD=change-me
             AUTH_SECRET=change-me-to-a-long-random-string
-            POSTGRES_DB=wedding
-            POSTGRES_USER=wedding
-            POSTGRES_PASSWORD=wedding
             MINIO_ACCESS_KEY=minioadmin
             MINIO_SECRET_KEY=minioadmin
             MINIO_BUCKET=wedding-media

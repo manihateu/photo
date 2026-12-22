@@ -10,7 +10,7 @@
 - Скачивание отдельного файла и скачивание выбранных/всех файлов ZIP-архивом.
 - Админка `/admin` для жены: вход по паролю, загрузка фото и видео подряд, объединение выбранных файлов в альбом, сортировка, выбор обложки, удаление.
 - Хранилище файлов: MinIO (S3-compatible).
-- База данных: PostgreSQL.
+- База данных: SQLite (файл в volume, без отдельного DB-контейнера).
 
 ## Запуск через Docker (рекомендуется)
 
@@ -26,7 +26,6 @@ cp .env.example .env
 
 - `ADMIN_PASSWORD` — пароль входа в админку
 - `AUTH_SECRET` — длинная случайная строка для подписи сессии
-- `POSTGRES_PASSWORD` — пароль PostgreSQL
 - `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` — ключи MinIO
 
 3. Запустите:
@@ -39,7 +38,7 @@ docker compose up --build -d
 
 - сайт: http://localhost:3229
 - админка: http://localhost:3229/admin
-- PostgreSQL: внутри docker-сети (`db:5432`), данные в volume `postgres_data`
+- SQLite: файл `/app/data/app.db` внутри контейнера, данные в volume `sqlite_data`
 - MinIO API: внутри docker-сети (`minio:9000`), данные в volume `minio_data`
 
 Порты MinIO наружу по умолчанию не проброшены (сайт ходит к MinIO внутри docker-сети). Если нужен веб-интерфейс MinIO с хоста, раскомментируйте `ports` у сервиса `minio` в `docker-compose.yml`.
@@ -59,10 +58,10 @@ docker compose up --build -d
 
 ## Локальный запуск без Docker
 
-Требования: Node.js 24+ (Yarn через Corepack), запущенный PostgreSQL и MinIO.
+Требования: Node.js 24+ (Yarn через Corepack) и запущенный MinIO.
 
-1. `cp .env.example .env` и задайте `DATABASE_URL` (пример есть в `.env.example`).
-2. Убедитесь, что PostgreSQL и MinIO доступны.
+1. `cp .env.example .env`.
+2. Убедитесь, что MinIO доступен (параметры в `.env`).
 3. Установите зависимости и запустите:
 
 ```bash
@@ -70,6 +69,8 @@ corepack enable
 yarn install
 yarn dev
 ```
+
+SQLite-файл будет создан автоматически (`./data/app.db` по умолчанию, можно изменить через `DATABASE_PATH`).
 
 ## Конфигурация
 
@@ -80,5 +81,5 @@ yarn dev
 ## Полезно
 
 - Загруженные оригиналы лежат в MinIO bucket `MINIO_BUCKET` (по умолчанию `wedding-media`).
-- Метаданные (группы, порядок, привязка к объектам MinIO) лежат в PostgreSQL.
-- Для реального деплоя обязательно смените пароль админки, пароль БД, ключи MinIO и `AUTH_SECRET`.
+- Метаданные (группы, порядок, привязка к объектам MinIO) лежат в SQLite (`DATABASE_PATH`).
+- Для реального деплоя обязательно смените пароль админки, ключи MinIO и `AUTH_SECRET`.
