@@ -31,9 +31,13 @@ services:
       retries: 5
 
   web:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/manihateu/photo:latest
+    pull_policy: always
+    # Для локальной сборки вместо готового образа закомментируйте image/pull_policy
+    # и раскомментируйте build:
+    # build:
+    #   context: .
+    #   dockerfile: Dockerfile
     ports:
       - "3229:3000"
     environment:
