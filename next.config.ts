@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
+  outputFileTracingIncludes: {
+    "/*": ["node_modules/better-sqlite3/**/*"],
+  },
   turbopack: {
     rules: {
       "*.css": {

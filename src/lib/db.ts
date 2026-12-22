@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { INBOX_GROUP_ID } from "./constants";
@@ -28,17 +28,17 @@ export type MediaRow = {
 
 declare global {
   // eslint-disable-next-line no-var
-  var __weddingDb: DatabaseSync | undefined;
+  var __weddingDb: Database.Database | undefined;
 }
 
-function getDb(): DatabaseSync {
+function getDb(): Database.Database {
   if (!globalThis.__weddingDb) {
     const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), "data", "app.db");
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-    const db = new DatabaseSync(dbPath);
-    db.exec("PRAGMA journal_mode = DELETE;");
-    db.exec("PRAGMA foreign_keys = ON;");
-    db.exec("PRAGMA busy_timeout = 5000;");
+    const db = new Database(dbPath);
+    db.pragma("journal_mode = DELETE");
+    db.pragma("foreign_keys = ON");
+    db.pragma("busy_timeout = 5000");
     db.exec(`
       CREATE TABLE IF NOT EXISTS groups (
         id TEXT PRIMARY KEY,
