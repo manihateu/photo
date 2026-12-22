@@ -12,9 +12,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      - app
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:latest
     command: server /data --console-address ":9001"
     # ports:
     #   - "9000:9000"
@@ -29,6 +31,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      - app
 
   web:
     image: ghcr.io/manihateu/photo:latest
@@ -56,7 +60,13 @@ services:
       minio:
         condition: service_started
     restart: unless-stopped
+    networks:
+      - app
 
 volumes:
   minio_data:
   postgres_data:
+
+networks:
+  app:
+    driver: bridge
