@@ -1,4 +1,4 @@
-name: Build and publish image
+name: Build and deploy
 
 on:
   push:
@@ -49,3 +49,75 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Copy docker-compose.yml to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          source: "docker-compose.yml"
+          target: "/home/photo"
+          overwrite: true
+          strip_components: 0
+
+      - name: Deploy on server
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          PROD_ENV_FILE: ${{ secrets.PROD_ENV_FILE }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          envs: PROD_ENV_FILE,GHCR_TOKEN,GHCR_USER
+          script: |
+            set -eu
+
+            mkdir -p /home/photo
+            cd /home/photo
+
+            # .env: создаём/обновляем из секрета PROD_ENV_FILE.
+            # Если секрета нет — создаём только при первом деплое (с дефолтами).
+            if [ -n "${PROD_ENV_FILE:-}" ]; then
+              printf '%s
+' "${PROD_ENV_FILE}" > .env
+              echo ".env updated from PROD_ENV_FILE secret"
+            elif [ ! -f .env ]; then
+              cat > .env <<'ENV'
+            ADMIN_PASSWORD=change-me
+            AUTH_SECRET=change-me-to-a-long-random-string
+            POSTGRES_DB=wedding
+            POSTGRES_USER=wedding
+            POSTGRES_PASSWORD=wedding
+            MINIO_ACCESS_KEY=minioadmin
+            MINIO_SECRET_KEY=minioadmin
+            MINIO_BUCKET=wedding-media
+            ENV
+              echo "Created default .env — CHANGE SECRETS before real use"
+            else
+              echo "Using existing .env"
+            fi
+
+            # Логин в GHCR нужен, если образ приватный.
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER:-manihateu}" --password-stdin
+            fi
+
+            docker compose pull web
+            docker compose up -d --remove-orphans
+            docker image prune -f
+
+            echo "=== Deployed containers ==="
+            docker compose ps
