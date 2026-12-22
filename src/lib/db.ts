@@ -36,7 +36,8 @@ function getDb(): Database.Database {
     const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), "data", "app.db");
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     const db = new Database(dbPath);
-    db.pragma("journal_mode = DELETE");
+    db.pragma("journal_mode = MEMORY");
+    db.pragma("synchronous = OFF");
     db.pragma("foreign_keys = ON");
     db.pragma("busy_timeout = 5000");
     db.exec(`
