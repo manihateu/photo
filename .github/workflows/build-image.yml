@@ -85,6 +85,14 @@ jobs:
           script: |
             set -eu
 
+            # Установка Docker, если его ещё нет (Ubuntu/Debian).
+            if ! command -v docker >/dev/null 2>&1; then
+              apt-get update -y
+              apt-get install -y ca-certificates curl
+              curl -fsSL https://get.docker.com | sh
+              systemctl enable --now docker || true
+            fi
+
             mkdir -p /home/photo
             cd /home/photo
 
