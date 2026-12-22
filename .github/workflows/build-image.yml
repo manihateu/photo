@@ -99,8 +99,7 @@ jobs:
             # .env: создаём/обновляем из секрета PROD_ENV_FILE.
             # Если секрета нет — создаём только при первом деплое (с дефолтами).
             if [ -n "${PROD_ENV_FILE:-}" ]; then
-              printf '%s
-' "${PROD_ENV_FILE}" > .env
+              printf '%s' "${PROD_ENV_FILE}" > .env
               echo ".env updated from PROD_ENV_FILE secret"
             elif [ ! -f .env ]; then
               cat > .env <<'ENV'
