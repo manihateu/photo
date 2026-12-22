@@ -36,13 +36,7 @@ function getDb(): DatabaseSync {
     const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), "data", "app.db");
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     const db = new DatabaseSync(dbPath);
-    // WAL is preferable, but some Docker/filesystem setups reject it;
-    // fall back to the default rollback journal instead of failing startup.
-    try {
-      db.exec("PRAGMA journal_mode = WAL;");
-    } catch {
-      db.exec("PRAGMA journal_mode = DELETE;");
-    }
+    db.exec("PRAGMA journal_mode = DELETE;");
     db.exec("PRAGMA foreign_keys = ON;");
     db.exec("PRAGMA busy_timeout = 5000;");
     db.exec(`
