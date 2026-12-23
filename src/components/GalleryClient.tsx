@@ -106,9 +106,11 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="columns-2 gap-3 sm:columns-3 sm:gap-4 lg:columns-4">
             {groups.map((group, i) => (
-              <GroupCard key={group.id} group={group} index={i} onOpen={() => openCard(group)} />
+              <div key={group.id} className="mb-3 break-inside-avoid sm:mb-4">
+                <GroupCard group={group} index={i} onOpen={() => openCard(group)} />
+              </div>
             ))}
           </div>
         )}
@@ -255,61 +257,73 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
     : videos
       ? `${videos} видео`
       : `${photos} фото`;
+  const ratio = cover?.width && cover?.height ? `${cover.width} / ${cover.height}` : null;
+  const sizeStyle = ratio ? { aspectRatio: ratio } : undefined;
+
   return (
     <motion.button
       type="button"
       onClick={onOpen}
-      initial={{ opacity: 0, y: 24 }}
+      initial={{ opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-50px" }}
-      transition={{ duration: 0.7, delay: Math.min(index * 0.06, 0.4), ease: [0.22, 1, 0.36, 1] }}
-      className="group relative block w-full overflow-hidden bg-[#d8d0c2] text-left"
-      style={{ aspectRatio: "4 / 5" }}
+      viewport={{ once: true, margin: "-40px" }}
+      transition={{ duration: 0.55, delay: Math.min(index * 0.04, 0.3), ease: [0.22, 1, 0.36, 1] }}
+      className="group block w-full overflow-hidden border border-sand/70 bg-white text-left transition-shadow duration-300 hover:shadow-[0_12px_32px_rgba(40,34,28,0.12)]"
     >
-      {cover ? (
-        cover.kind === "photo" ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={cover.src}
-            alt={group.isSingle ? "" : group.title || "Альбом"}
-            loading="lazy"
-            decoding="async"
-            className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-[1.03]"
-            style={{ backgroundColor: "#ddd5c8" }}
-          />
+      <div
+        className={`relative w-full overflow-hidden bg-[#EAE3D7] ${!ratio && cover?.kind === "video" ? "aspect-video" : ""}`}
+        style={sizeStyle}
+      >
+        {cover ? (
+          cover.kind === "photo" ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={cover.src}
+              alt={group.isSingle ? "" : group.title || "Альбом"}
+              loading="lazy"
+              decoding="async"
+              className={
+                ratio
+                  ? "block h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+                  : "block h-auto w-full transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+              }
+            />
+          ) : (
+            <video
+              src={`${cover.src}#t=0.1`}
+              className="block h-full w-full object-contain"
+              muted
+              playsInline
+              preload="metadata"
+            />
+          )
         ) : (
-          <video
-            src={`${cover.src}#t=0.1`}
-            className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-[1.03]"
-            muted
-            playsInline
-            preload="metadata"
-          />
-        )
-      ) : (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#d8d0c2] text-stone">
-          <Images className="h-10 w-10" strokeWidth={1} />
-        </div>
-      )}
+          <div className="flex aspect-[4/3] w-full items-center justify-center text-stone">
+            <Images className="h-10 w-10" strokeWidth={1} />
+          </div>
+        )}
 
-      <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-black/10" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/45 to-transparent px-3 py-3 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+          <span className="inline-flex items-center gap-1.5 bg-black/45 px-2.5 py-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
+            <Images className="h-3 w-3" />
+            {badge}
+          </span>
+          <span className="font-sans text-[10px] font-semibold uppercase tracking-[0.16em] text-white/90">
+            Открыть →
+          </span>
+        </div>
+      </div>
+
       {!group.isSingle && (
-        <div className="absolute inset-x-0 top-0 p-5 sm:p-6">
-          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.28em] text-white/80">Альбом</p>
-          <h3 className="mt-2 font-serif text-3xl font-medium leading-tight tracking-tight text-white sm:text-4xl">
+        <div className="flex items-baseline justify-between gap-3 px-3.5 py-3">
+          <h3 className="truncate font-serif text-lg font-medium leading-tight tracking-tight text-ink">
             {group.title || "Без названия"}
           </h3>
+          <span className="shrink-0 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-stone">
+            {badge}
+          </span>
         </div>
       )}
-      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-5 sm:p-6">
-        <span className="inline-flex items-center gap-2 bg-white/14 px-3 py-2 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-white backdrop-blur-sm">
-          <Images className="h-3.5 w-3.5" />
-          {badge}
-        </span>
-        <span className="font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-white/85 transition-transform duration-300 group-hover:translate-x-1">
-          Открыть →
-        </span>
-      </div>
     </motion.button>
   );
 }
