@@ -6,6 +6,7 @@ import { Images, X, Download, CheckSquare, Square, ChevronLeft } from "lucide-re
 import PhotoCard from "@/components/PhotoCard";
 import VideoCard from "@/components/VideoCard";
 import Lightbox from "@/components/Lightbox";
+import JustifiedRows from "@/components/JustifiedRows";
 import { submitArchiveByIds, triggerDownload } from "@/lib/download";
 import type { GalleryGroup, MediaItem } from "@/lib/types";
 
@@ -105,13 +106,19 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
           </p>
         </div>
       ) : (
-        <div className="columns-2 gap-0 sm:columns-3 lg:columns-4">
-          {groups.map((group, i) => (
-            <div key={group.id} className="break-inside-avoid">
+        <JustifiedRows
+          items={groups}
+          keyOf={(g) => g.id}
+          getRatio={(g) => {
+            const c = g.cover;
+            return c?.width && c?.height ? c.width / c.height : c?.kind === "video" ? 16 / 9 : 4 / 3;
+          }}
+          renderItem={(group, i, style) => (
+            <div key={group.id} style={style} className="min-w-0">
               <GroupCard group={group} index={i} onOpen={() => openCard(group)} />
             </div>
-          ))}
-        </div>
+          )}
+        />
       )}
 
       <AnimatePresence>
@@ -177,7 +184,7 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
                 {items.length === 0 ? (
                   <p className="py-16 text-center font-sans text-[14px] text-stone">В этом альбоме пока нет файлов.</p>
                 ) : (
-                  <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {items.map((item, index) => (
                       <div key={item.id} className="mb-4 break-inside-avoid">
                         {item.kind === "photo" ? (
@@ -254,8 +261,8 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
     : videos
       ? `${videos} видео`
       : `${photos} фото`;
-  const ratio = cover?.width && cover?.height ? `${cover.width} / ${cover.height}` : null;
-  const sizeStyle = ratio ? { aspectRatio: ratio } : undefined;
+  const ratioNum = cover?.width && cover?.height ? cover.width / cover.height : cover?.kind === "video" ? 16 / 9 : 4 / 3;
+  const sizeStyle = { aspectRatio: String(ratioNum) };
 
   return (
     <button
@@ -264,7 +271,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
       className="group relative block w-full overflow-hidden bg-white text-left"
     >
       <div
-        className={`relative w-full overflow-hidden bg-[#EAE3D7] ${!ratio && cover?.kind === "video" ? "aspect-video" : ""}`}
+        className="relative w-full overflow-hidden bg-[#EAE3D7]"
         style={sizeStyle}
       >
         {cover ? (
@@ -276,11 +283,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
               loading="eager"
               decoding={index < 6 ? "sync" : "async"}
               fetchPriority={index < 6 ? "high" : "auto"}
-              className={
-                ratio
-                  ? "block h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-                  : "block h-auto w-full transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-              }
+              className="block h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
             />
           ) : cover.thumbSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -288,11 +291,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
               src={cover.thumbSrc}
               alt={group.isSingle ? "" : "Альбом"}
               loading="eager"
-              className={
-                ratio
-                  ? "block h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-                  : "block h-auto w-full transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-              }
+              className="block h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
             />
           ) : (
             <video

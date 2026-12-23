@@ -8,6 +8,7 @@ import {
   Layers, CheckSquare, Square, LayoutGrid, Images, ArrowUpDown,
 } from "lucide-react";
 import { INBOX_GROUP_ID } from "@/lib/constants";
+import JustifiedRows from "@/components/JustifiedRows";
 
 const GALLERY_VIEW_ID = "__gallery__";
 
@@ -83,11 +84,13 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
   const selectedIdsRef = useRef<Set<string>>(new Set());
   const [merging, setMerging] = useState(false);
   const [groupDragId, setGroupDragId] = useState<string | null>(null);
+  const groupDragRef = useRef<string | null>(null);
   const [groupOverId, setGroupOverId] = useState<string | null>(null);
   const [galleryCards, setGalleryCards] = useState<GalleryCard[]>([]);
   const [gallerySelected, setGallerySelected] = useState<Set<string>>(new Set());
   const gallerySelectedRef = useRef<Set<string>>(new Set());
   const [galleryDragKey, setGalleryDragKey] = useState<string | null>(null);
+  const galleryDragRef = useRef<string | null>(null);
   const [galleryOverKey, setGalleryOverKey] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [thumbsProgress, setThumbsProgress] = useState<string | null>(null);
@@ -274,31 +277,39 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
 
   const onGalleryDragStart = (e: React.DragEvent, key: string) => {
     if ((e.target as HTMLElement).closest("button")) { e.preventDefault(); return; }
+    galleryDragRef.current = key;
     setGalleryDragKey(key);
     e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-wedding-order", key);
     e.dataTransfer.setData("text/plain", key);
   };
 
   const onGalleryDragOver = (e: React.DragEvent, key: string) => {
-    if (!galleryDragKey || galleryDragKey === key) return;
+    const src = galleryDragRef.current;
+    if (!src || src === key) return;
     e.preventDefault();
+    e.stopPropagation();
     e.dataTransfer.dropEffect = "move";
     setGalleryOverKey(key);
   };
 
   const onGalleryDrop = async (e: React.DragEvent, targetKey: string) => {
     e.preventDefault();
-    const sourceKey = galleryDragKey || e.dataTransfer.getData("text/plain");
+    e.stopPropagation();
+    const sourceKey = galleryDragRef.current || e.dataTransfer.getData("application/x-wedding-order") || e.dataTransfer.getData("text/plain");
+    galleryDragRef.current = null;
     setGalleryDragKey(null);
     setGalleryOverKey(null);
     if (!sourceKey || sourceKey === targetKey) return;
-    const from = galleryCards.findIndex((c) => c.key === sourceKey);
-    const to = galleryCards.findIndex((c) => c.key === targetKey);
-    if (from < 0 || to < 0) return;
-    const reordered = [...galleryCards];
-    const [moved] = reordered.splice(from, 1);
-    reordered.splice(to, 0, moved);
-    await saveGalleryOrder(reordered);
+    const source = galleryCards.find((c) => c.key === sourceKey);
+    if (!source) return;
+    const rest = galleryCards.filter((c) => c.key !== sourceKey);
+    const targetIdx = rest.findIndex((c) => c.key === targetKey);
+    if (targetIdx < 0) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const after = e.clientX > rect.left + rect.width / 2;
+    rest.splice(targetIdx + (after ? 1 : 0), 0, source);
+    await saveGalleryOrder(rest);
     showNotice("ok", "Порядок галереи сохранён");
   };
 
@@ -362,31 +373,39 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
 
   const onGroupDragStart = (e: React.DragEvent, id: string) => {
     if (id === INBOX_GROUP_ID || (e.target as HTMLElement).closest("button")) { e.preventDefault(); return; }
+    groupDragRef.current = id;
     setGroupDragId(id);
     e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-wedding-order", id);
     e.dataTransfer.setData("text/plain", id);
   };
 
   const onGroupDragOver = (e: React.DragEvent, id: string) => {
-    if (!groupDragId || groupDragId === id || id === INBOX_GROUP_ID) return;
+    const src = groupDragRef.current;
+    if (!src || src === id || id === INBOX_GROUP_ID) return;
     e.preventDefault();
+    e.stopPropagation();
     e.dataTransfer.dropEffect = "move";
     setGroupOverId(id);
   };
 
   const onGroupDrop = async (e: React.DragEvent, targetId: string) => {
     e.preventDefault();
-    const sourceId = groupDragId || e.dataTransfer.getData("text/plain");
+    e.stopPropagation();
+    const sourceId = groupDragRef.current || e.dataTransfer.getData("application/x-wedding-order") || e.dataTransfer.getData("text/plain");
+    groupDragRef.current = null;
     setGroupDragId(null);
     setGroupOverId(null);
     if (!sourceId || sourceId === targetId || sourceId === INBOX_GROUP_ID || targetId === INBOX_GROUP_ID) return;
-    const from = groups.findIndex((g) => g.id === sourceId);
-    const to = groups.findIndex((g) => g.id === targetId);
-    if (from < 0 || to < 0) return;
-    const reordered = [...groups];
-    const [moved] = reordered.splice(from, 1);
-    reordered.splice(to, 0, moved);
-    await saveGroupOrder(reordered);
+    const source = groups.find((g) => g.id === sourceId);
+    if (!source) return;
+    const rest = groups.filter((g) => g.id !== sourceId);
+    const targetIdx = rest.findIndex((g) => g.id === targetId);
+    if (targetIdx < 0) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const after = e.clientY > rect.top + rect.height / 2;
+    rest.splice(targetIdx + (after ? 1 : 0), 0, source);
+    await saveGroupOrder(rest);
     showNotice("ok", "Порядок альбомов сохранён");
   };
 
@@ -690,9 +709,9 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
                     draggable={g.id !== INBOX_GROUP_ID}
                     onDragStart={(e) => onGroupDragStart(e, g.id)}
                     onDragOver={(e) => onGroupDragOver(e, g.id)}
-                    onDragLeave={() => setGroupOverId((cur) => (cur === g.id ? null : cur))}
+                    onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setGroupOverId((cur) => (cur === g.id ? null : cur)); }}
                     onDrop={(e) => onGroupDrop(e, g.id)}
-                    onDragEnd={() => { setGroupDragId(null); setGroupOverId(null); }}
+                    onDragEnd={() => { groupDragRef.current = null; setGroupDragId(null); setGroupOverId(null); }}
                     className={`${selectedGroupId === g.id ? "bg-[#F0EAE1]" : "bg-transparent hover:bg-[#F7F3ED]"} ${groupDragId === g.id ? "opacity-50" : ""} ${groupOverId === g.id ? "border-t-2 border-[#8C7A5B]" : ""}`}
                   >
                     <button type="button" onClick={() => setSelectedGroupId(g.id)} className="flex w-full items-start gap-3 px-4 py-4 text-left">
@@ -784,7 +803,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
               onDragOver={onGalleryDragOver}
               onDragLeave={(key) => setGalleryOverKey((cur) => (cur === key ? null : cur))}
               onDrop={onGalleryDrop}
-              onDragEnd={() => { setGalleryDragKey(null); setGalleryOverKey(null); }}
+              onDragEnd={() => { galleryDragRef.current = null; setGalleryDragKey(null); setGalleryOverKey(null); }}
             />
           ) : !selectedGroup ? (
             <div className="flex min-h-[420px] items-center justify-center px-6 py-16 text-center">
@@ -842,17 +861,21 @@ function GroupEditor({
   const [uploadProgress, setUploadProgress] = useState<string>("");
   const [dragOver, setDragOver] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
+  const cardDragRef = useRef<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
 
   const onCardDragStart = (e: React.DragEvent, id: string) => {
     if ((e.target as HTMLElement).closest("button")) { e.preventDefault(); return; }
+    cardDragRef.current = id;
     setDragId(id);
     e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-wedding-order", id);
     e.dataTransfer.setData("text/plain", id);
   };
 
   const onCardDragOver = (e: React.DragEvent, id: string) => {
-    if (!dragId || dragId === id) return;
+    const src = cardDragRef.current;
+    if (!src || src === id) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = "move";
@@ -862,17 +885,20 @@ function GroupEditor({
   const onCardDrop = async (e: React.DragEvent, targetId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    const sourceId = dragId || e.dataTransfer.getData("text/plain");
+    const sourceId = cardDragRef.current || e.dataTransfer.getData("application/x-wedding-order") || e.dataTransfer.getData("text/plain");
+    cardDragRef.current = null;
     setDragId(null);
     setOverId(null);
     if (!sourceId || sourceId === targetId) return;
-    const from = media.findIndex((m) => m.id === sourceId);
-    const to = media.findIndex((m) => m.id === targetId);
-    if (from < 0 || to < 0) return;
-    const reordered = [...media];
-    const [moved] = reordered.splice(from, 1);
-    reordered.splice(to, 0, moved);
-    await onReorderMedia(reordered);
+    const source = media.find((m) => m.id === sourceId);
+    if (!source) return;
+    const rest = media.filter((m) => m.id !== sourceId);
+    const targetIdx = rest.findIndex((m) => m.id === targetId);
+    if (targetIdx < 0) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const after = e.clientX > rect.left + rect.width / 2;
+    rest.splice(targetIdx + (after ? 1 : 0), 0, source);
+    await onReorderMedia(rest);
     showNotice("ok", "Порядок сохранён");
   };
 
@@ -986,9 +1012,9 @@ function GroupEditor({
                 draggable
                 onDragStart={(e) => onCardDragStart(e, item.id)}
                 onDragOver={(e) => onCardDragOver(e, item.id)}
-                onDragLeave={() => setOverId((cur) => (cur === item.id ? null : cur))}
+                onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOverId((cur) => (cur === item.id ? null : cur)); }}
                 onDrop={(e) => onCardDrop(e, item.id)}
-                onDragEnd={() => { setDragId(null); setOverId(null); }}
+                onDragEnd={() => { cardDragRef.current = null; setDragId(null); setOverId(null); }}
                 className={
                   "group cursor-grab border bg-white active:cursor-grabbing " +
                   (dragId === item.id ? "opacity-50 border-[#DDD5C9] " : "border-[#DDD5C9] ") +
@@ -998,10 +1024,11 @@ function GroupEditor({
                 <div className="relative aspect-[4/5] overflow-hidden bg-[#E8E1D6]">
                   {item.kind === "photo" ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/api/media/file/${item.id}?thumb=1`} alt={item.filename} className="h-full w-full object-cover" />
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={`/api/media/file/${item.id}?thumb=1`} alt={item.filename} draggable={false} className="h-full w-full object-cover" />
                   ) : (
                     <div className="relative flex h-full w-full items-center justify-center bg-[#2B2520] text-[#F6F3EE]">
-                      <video src={`/api/media/file/${item.id}#t=0.1`} className="absolute inset-0 h-full w-full object-cover opacity-70" muted playsInline preload="metadata" />
+                      <video src={`/api/media/file/${item.id}#t=0.1`} draggable={false} className="absolute inset-0 h-full w-full object-cover opacity-70" muted playsInline preload="metadata" />
                       <Film className="relative h-8 w-8" />
                     </div>
                   )}
@@ -1241,8 +1268,14 @@ function GalleryEditor({
         </div>
       </div>
 
-      <div className="columns-2 gap-0 sm:columns-3 lg:columns-4">
-        {cards.map((card) => {
+      <JustifiedRows
+        items={cards.filter((c) => c.cover)}
+        keyOf={(c) => c.key}
+        getRatio={(c) => {
+          const cover = c.cover;
+          return cover?.width && cover?.height ? cover.width / cover.height : cover?.kind === "video" ? 16 / 9 : 4 / 3;
+        }}
+        renderItem={(card, _index, style) => {
           const cover = card.cover;
           if (!cover) return null;
           const ratio = cover.width && cover.height ? `${cover.width} / ${cover.height}` : null;
@@ -1255,13 +1288,14 @@ function GalleryEditor({
           return (
             <div
               key={card.key}
+              style={style}
               draggable
               onDragStart={(e) => onDragStart(e, card.key)}
               onDragOver={(e) => onDragOver(e, card.key)}
-              onDragLeave={() => onDragLeave(card.key)}
+              onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) onDragLeave(card.key); }}
               onDrop={(e) => onDrop(e, card.key)}
               onDragEnd={onDragEnd}
-              className={`group relative block w-full break-inside-avoid overflow-hidden cursor-grab active:cursor-grabbing ${dragKey === card.key ? "opacity-50" : ""} ${overKey === card.key ? "outline outline-4 outline-[#8C7A5B]" : ""} ${isSelected ? "outline outline-4 outline-[#A14A3B]" : ""}`}
+              className={`group relative block min-w-0 overflow-hidden cursor-grab active:cursor-grabbing ${dragKey === card.key ? "opacity-50" : ""} ${overKey === card.key ? "outline outline-4 outline-[#8C7A5B]" : ""} ${isSelected ? "outline outline-4 outline-[#A14A3B]" : ""}`}
             >
               <button
                 type="button"
@@ -1276,6 +1310,7 @@ function GalleryEditor({
                 <img
                   src={cover.thumbSrc || cover.src}
                   alt=""
+                  draggable={false}
                   loading="eager"
                   decoding="async"
                   className="h-full w-full object-contain"
@@ -1298,8 +1333,8 @@ function GalleryEditor({
               )}
             </div>
           );
-        })}
-      </div>
+        }}
+      />
     </div>
   );
 }
