@@ -5,7 +5,7 @@ import type React from "react";
 import {
   Upload, Trash2, LogOut, ChevronUp, ChevronDown, GripVertical, Image as ImageIcon,
   Film, FolderPlus, Star, ArrowLeft, LoaderCircle,
-  Layers, CheckSquare, Square, LayoutGrid, Images,
+  Layers, CheckSquare, Square, LayoutGrid, Images, ArrowUpDown,
 } from "lucide-react";
 import { INBOX_GROUP_ID } from "@/lib/constants";
 
@@ -249,11 +249,20 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
       if (albumOrder.length > 0) {
         await api("/api/admin/groups", { method: "PATCH", body: JSON.stringify({ order: nextGroups.map((g) => g.id) }) });
       }
+      return true;
     } catch (e: any) {
       setGalleryCards(prev);
       setGroups(groups);
       showNotice("err", e.message || "Не удалось сохранить порядок галереи");
+      return false;
     }
+  };
+
+  const reverseGalleryOrder = async () => {
+    if (galleryCards.length < 2 || deleting) return;
+    const reversed = [...galleryCards].reverse();
+    const ok = await saveGalleryOrder(reversed);
+    if (ok) showNotice("ok", "Порядок отзеркален");
   };
 
   const toggleGallerySelect = useCallback((key: string) => {
@@ -769,6 +778,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
               onToggleSelect={toggleGallerySelect}
               onClearSelection={clearGallerySelection}
               onBulkDelete={bulkDeleteGallery}
+              onReverse={reverseGalleryOrder}
               onOpenAlbum={(id) => setSelectedGroupId(id)}
               onDragStart={onGalleryDragStart}
               onDragOver={onGalleryDragOver}
@@ -1150,6 +1160,7 @@ function GalleryEditor({
   onToggleSelect,
   onClearSelection,
   onBulkDelete,
+  onReverse,
   onOpenAlbum,
   onDragStart,
   onDragOver,
@@ -1165,6 +1176,7 @@ function GalleryEditor({
   onToggleSelect: (key: string) => void;
   onClearSelection: () => void;
   onBulkDelete: () => void;
+  onReverse: () => void;
   onOpenAlbum: (id: string) => void;
   onDragStart: (e: React.DragEvent, key: string) => void;
   onDragOver: (e: React.DragEvent, key: string) => void;
@@ -1192,8 +1204,18 @@ function GalleryEditor({
             {cards.length} карточек · перетащите, чтобы изменить порядок на сайте; галочкой можно выбрать несколько для удаления
           </p>
         </div>
-        {selected.size > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onReverse}
+            disabled={deleting || cards.length < 2}
+            className="inline-flex items-center gap-2 border border-[#2B2520] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#2B2520] hover:bg-[#2B2520] hover:text-[#F6F3EE] disabled:opacity-40"
+          >
+            <ArrowUpDown className="h-4 w-4" />
+            Отзеркалить порядок
+          </button>
+          {selected.size > 0 && (
+            <>
             <span className="font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-[#2B2520]">
               Выбрано: {selected.size}
             </span>
@@ -1214,8 +1236,9 @@ function GalleryEditor({
             >
               Снять выбор
             </button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       <div className="columns-2 gap-0 sm:columns-3 lg:columns-4">
