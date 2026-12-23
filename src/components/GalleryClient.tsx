@@ -145,7 +145,7 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
                     <ChevronLeft className="h-4 w-4" /> Все альбомы
                   </button>
                   <h3 className="font-serif text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-                    {openGroup.title || "Альбом"}
+                    Альбом
                   </h3>
                   <p className="mt-2 font-sans text-[13px] tracking-[0.04em] text-stone">
                     {openGroup.count} {plural(openGroup.count, "файл", "файла", "файлов")}
@@ -272,7 +272,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={cover.thumbSrc || cover.src}
-              alt={group.isSingle ? "" : group.title || "Альбом"}
+              alt={group.isSingle ? "" : "Альбом"}
               loading="eager"
               decoding={index < 6 ? "sync" : "async"}
               fetchPriority={index < 6 ? "high" : "auto"}
@@ -286,7 +286,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={cover.thumbSrc}
-              alt={group.isSingle ? "" : group.title || "Альбом"}
+              alt={group.isSingle ? "" : "Альбом"}
               loading="eager"
               className={
                 ratio
@@ -309,27 +309,18 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
           </div>
         )}
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/45 to-transparent px-3 py-3 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-          <span className="inline-flex items-center gap-1.5 bg-black/45 px-2.5 py-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
+        {!group.isSingle && (
+          <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1.5 bg-black/45 px-2.5 py-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
             <Images className="h-3 w-3" />
             {badge}
           </span>
+        )}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-end bg-gradient-to-t from-black/45 to-transparent px-3 py-3 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
           <span className="font-sans text-[10px] font-semibold uppercase tracking-[0.16em] text-white/90">
             Открыть →
           </span>
         </div>
       </div>
-
-      {!group.isSingle && (
-        <div className="flex items-baseline justify-between gap-3 px-3.5 py-3">
-          <h3 className="truncate font-serif text-lg font-medium leading-tight tracking-tight text-ink">
-            {group.title || "Без названия"}
-          </h3>
-          <span className="shrink-0 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-stone">
-            {badge}
-          </span>
-        </div>
-      )}
     </button>
   );
 }

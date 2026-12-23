@@ -24,7 +24,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   if (!(await isAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => ({}));
-  const title = String(body.title || "Новая группа").trim().slice(0, 120) || "Новая группа";
+  const title = String(body.title || "").trim().slice(0, 120);
   const group = await createGroup(title);
   return NextResponse.json({ group });
 }

@@ -23,11 +23,16 @@ export async function POST(request: NextRequest) {
     : null;
   const title = typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "";
 
+  const before = await getGroupMediaCounts();
   const group = await mergeMediaIntoAlbum(ids, targetGroupId, title);
   if (!group) {
     return NextResponse.json({ error: "Альбом не найден" }, { status: 404 });
   }
 
-  const counts = await getGroupMediaCounts();
-  return NextResponse.json({ group, count: counts[group.id] ?? 0 });
+  const after = await getGroupMediaCounts();
+  return NextResponse.json({
+    group,
+    count: after[group.id] ?? 0,
+    added: Math.max(0, (after[group.id] ?? 0) - (before[group.id] ?? 0)),
+  });
 }
