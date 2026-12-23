@@ -28,6 +28,8 @@ services:
     #   dockerfile: Dockerfile
     ports:
       - "3229:3000"
+    security_opt:
+      - seccomp:unconfined
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     environment:
