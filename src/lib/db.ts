@@ -8,6 +8,7 @@ export type GroupRow = {
   title: string;
   cover_media_id: string | null;
   sort_order: number;
+  gallery_order: number;
   created_at: string;
 };
 
@@ -24,6 +25,7 @@ export type MediaRow = {
   height: number | null;
   duration: number | null;
   sort_order: number;
+  gallery_order: number;
   created_at: string;
 };
 
@@ -47,6 +49,7 @@ function getDb(): Database.Database {
         title TEXT NOT NULL,
         cover_media_id TEXT,
         sort_order INTEGER NOT NULL DEFAULT 0,
+        gallery_order INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
       );
     `);
@@ -63,12 +66,22 @@ function getDb(): Database.Database {
         height INTEGER,
         duration REAL,
         sort_order INTEGER NOT NULL DEFAULT 0,
+        gallery_order INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
       );
     `);
+    const groupColumns = db.prepare("PRAGMA table_info(groups)").all() as { name: string }[];
+    if (!groupColumns.some((c) => c.name === "gallery_order")) {
+      db.exec("ALTER TABLE groups ADD COLUMN gallery_order INTEGER NOT NULL DEFAULT 0");
+      db.exec("UPDATE groups SET gallery_order = sort_order");
+    }
     const mediaColumns = db.prepare("PRAGMA table_info(media)").all() as { name: string }[];
     if (!mediaColumns.some((c) => c.name === "thumb_key")) {
       db.exec("ALTER TABLE media ADD COLUMN thumb_key TEXT");
+    }
+    if (!mediaColumns.some((c) => c.name === "gallery_order")) {
+      db.exec("ALTER TABLE media ADD COLUMN gallery_order INTEGER NOT NULL DEFAULT 0");
+      db.exec(`UPDATE media SET gallery_order = -sort_order WHERE group_id = '${INBOX_GROUP_ID}'`);
     }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_media_group ON media(group_id, sort_order, created_at);`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_groups_sort ON groups(sort_order, created_at);`);
@@ -89,6 +102,7 @@ function normalizeMediaRow(row: any): MediaRow {
     height: row.height == null ? null : Number(row.height),
     duration: row.duration == null ? null : Number(row.duration),
     sort_order: Number(row.sort_order),
+    gallery_order: Number(row.gallery_order ?? row.sort_order),
     created_at: String(row.created_at),
   };
 }
@@ -97,6 +111,7 @@ function normalizeGroupRow(row: any): GroupRow {
   return {
     ...row,
     sort_order: Number(row.sort_order),
+    gallery_order: Number(row.gallery_order ?? row.sort_order),
     created_at: String(row.created_at),
   };
 }
@@ -111,10 +126,22 @@ export async function listGroups(): Promise<GroupRow[]> {
   return rows.map(normalizeGroupRow);
 }
 
+export async function listMediaOrder(groupId: string): Promise<MediaRow[]> {
+  const db = getDb();
+  const rows = db.prepare("SELECT * FROM media WHERE group_id = ?").all(groupId) as any[];
+  return rows.map(normalizeMediaRow);
+}
+
 export async function getGroup(id: string): Promise<GroupRow | undefined> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM groups WHERE id = ?").get(id) as any;
   return row ? normalizeGroupRow(row) : undefined;
+}
+
+function nextGalleryOrder(db: Database.Database): number {
+  const g = db.prepare("SELECT COALESCE(MAX(gallery_order), -1) as m FROM groups").get() as any;
+  const m = db.prepare("SELECT COALESCE(MAX(gallery_order), -1) as m FROM media WHERE group_id = ?").get(INBOX_GROUP_ID) as any;
+  return Math.max(Number(g?.m ?? -1), Number(m?.m ?? -1)) + 1;
 }
 
 export async function createGroup(title: string): Promise<GroupRow> {
@@ -122,9 +149,10 @@ export async function createGroup(title: string): Promise<GroupRow> {
   const id = uid("g_");
   const maxRow = db.prepare("SELECT COALESCE(MAX(sort_order), -1) as max FROM groups").get() as any;
   const sort = Number(maxRow?.max ?? -1) + 1;
+  const galleryOrder = nextGalleryOrder(db);
   const row = db.prepare(
-    "INSERT INTO groups (id, title, sort_order) VALUES (?, ?, ?) RETURNING *"
-  ).get(id, title, sort) as any;
+    "INSERT INTO groups (id, title, sort_order, gallery_order) VALUES (?, ?, ?, ?) RETURNING *"
+  ).get(id, title, sort, galleryOrder) as any;
   return normalizeGroupRow(row);
 }
 
@@ -172,9 +200,10 @@ export async function getMedia(id: string): Promise<MediaRow | undefined> {
 }
 
 export async function createMedia(
-  row: Omit<MediaRow, "id" | "created_at" | "sort_order" | "thumb_key"> & {
+  row: Omit<MediaRow, "id" | "created_at" | "sort_order" | "gallery_order" | "thumb_key"> & {
     thumb_key?: string | null;
     sort_order?: number;
+    gallery_order?: number;
   }
 ): Promise<MediaRow> {
   const db = getDb();
@@ -186,9 +215,21 @@ export async function createMedia(
     ).get(row.group_id) as any;
     sort = Number(maxRow?.max ?? -1) + 1;
   }
+  let galleryOrder = row.gallery_order;
+  if (galleryOrder == null) {
+    const minInbox = db.prepare(
+      "SELECT MIN(gallery_order) as m FROM media WHERE group_id = ?"
+    ).get(INBOX_GROUP_ID) as any;
+    if (minInbox?.m != null) {
+      galleryOrder = Number(minInbox.m) - 1;
+    } else {
+      const maxGroup = db.prepare("SELECT COALESCE(MAX(gallery_order), -1) as m FROM groups").get() as any;
+      galleryOrder = Number(maxGroup?.m ?? -1) + 1;
+    }
+  }
   const created = db.prepare(
-    `INSERT INTO media (id, group_id, kind, object_key, thumb_key, filename, mime, size, width, height, duration, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+    `INSERT INTO media (id, group_id, kind, object_key, thumb_key, filename, mime, size, width, height, duration, sort_order, gallery_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
   ).get(
     id,
     row.group_id,
@@ -201,7 +242,8 @@ export async function createMedia(
     row.width ?? null,
     row.height ?? null,
     row.duration ?? null,
-    sort
+    sort,
+    galleryOrder
   ) as any;
   return normalizeMediaRow(created);
 }
@@ -227,13 +269,59 @@ export async function deleteMedia(id: string): Promise<void> {
   db.prepare("DELETE FROM media WHERE id = ?").run(id);
 }
 
+export async function deleteMediaIds(ids: string[]): Promise<number> {
+  const db = getDb();
+  if (ids.length === 0) return 0;
+  db.exec("BEGIN");
+  try {
+    const placeholders = ids.map(() => "?").join(",");
+    db.prepare(`UPDATE groups SET cover_media_id = NULL WHERE cover_media_id IN (${placeholders})`).run(...ids);
+    const res = db.prepare(`DELETE FROM media WHERE id IN (${placeholders})`).run(...ids);
+    db.exec("COMMIT");
+    return res.changes;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
 export async function reorderGroups(orderedIds: string[]): Promise<void> {
   const db = getDb();
   db.exec("BEGIN");
   try {
-    const stmt = db.prepare("UPDATE groups SET sort_order=? WHERE id=?");
-    for (let i = 0; i < orderedIds.length; i++) {
-      stmt.run(i, orderedIds[i]);
+    const stmt = db.prepare("UPDATE groups SET sort_order=? WHERE id=? AND id<>?");
+    let albumIdx = 0;
+    for (const id of orderedIds) {
+      if (id === INBOX_GROUP_ID) {
+        stmt.run(-1, id, INBOX_GROUP_ID);
+      } else {
+        stmt.run(albumIdx, id, INBOX_GROUP_ID);
+        albumIdx++;
+      }
+    }
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/** Unified gallery order across album cards (group:<id>) and loose singles (single:<id>). */
+export async function setGalleryOrder(orderedKeys: string[]): Promise<void> {
+  const db = getDb();
+  db.exec("BEGIN");
+  try {
+    const groupStmt = db.prepare("UPDATE groups SET gallery_order=?, sort_order=? WHERE id=? AND id<>?");
+    const mediaStmt = db.prepare("UPDATE media SET gallery_order=?, sort_order=? WHERE id=? AND group_id=?");
+    let albumIdx = 0;
+    for (let i = 0; i < orderedKeys.length; i++) {
+      const key = orderedKeys[i];
+      if (key.startsWith("group:")) {
+        groupStmt.run(i, albumIdx, key.slice(6), INBOX_GROUP_ID);
+        albumIdx++;
+      } else if (key.startsWith("single:")) {
+        mediaStmt.run(i, -i, key.slice(7), INBOX_GROUP_ID);
+      }
     }
     db.exec("COMMIT");
   } catch (e) {
@@ -282,7 +370,8 @@ export async function mergeMediaIntoAlbum(
       const sort = Number(maxRow?.max ?? -1) + 1;
       const id = uid("g_");
       const title = (newTitle || "").trim().slice(0, 120) || "Новый альбом";
-      db.prepare("INSERT INTO groups (id, title, sort_order) VALUES (?, ?, ?)").run(id, title, sort);
+      const galleryOrder = nextGalleryOrder(db);
+      db.prepare("INSERT INTO groups (id, title, sort_order, gallery_order) VALUES (?, ?, ?, ?)").run(id, title, sort, galleryOrder);
       groupId = id;
     }
 
@@ -302,7 +391,7 @@ export async function mergeMediaIntoAlbum(
         "SELECT COALESCE(MAX(sort_order), -1) as max FROM media WHERE group_id = ?"
       ).get(groupId) as any;
       let sort = Number(maxRow?.max ?? -1) + 1;
-      const moveStmt = db.prepare("UPDATE media SET group_id=?, sort_order=? WHERE id=? AND group_id<>?");
+      const moveStmt = db.prepare("UPDATE media SET group_id=?, sort_order=?, gallery_order=-1 WHERE id=? AND group_id<>?");
       const uniqIds = Array.from(new Set(ids)).filter(Boolean);
       for (const mediaId of uniqIds) {
         const info = moveStmt.run(groupId, sort, mediaId, groupId) as any;

@@ -5,9 +5,22 @@ import type React from "react";
 import {
   Upload, Trash2, LogOut, ChevronUp, ChevronDown, GripVertical, Image as ImageIcon,
   Film, FolderPlus, Star, ArrowLeft, LoaderCircle,
-  Layers, CheckSquare, Square,
+  Layers, CheckSquare, Square, LayoutGrid, Images,
 } from "lucide-react";
 import { INBOX_GROUP_ID } from "@/lib/constants";
+
+const GALLERY_VIEW_ID = "__gallery__";
+
+type GalleryCard = {
+  key: string;
+  id: string | null;
+  isSingle: boolean;
+  count: number;
+  cover: { id: string; kind: "photo" | "video"; src: string; thumbSrc?: string; width?: number | null; height?: number | null } | null;
+  mediaIds: string[];
+  photos: number;
+  videos: number;
+};
 
 type Media = {
   id: string;
@@ -59,7 +72,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
   const [loading, setLoading] = useState(false);
 
   const [groups, setGroups] = useState<Group[]>([]);
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(GALLERY_VIEW_ID);
   const [media, setMedia] = useState<Media[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -71,6 +84,12 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
   const [merging, setMerging] = useState(false);
   const [groupDragId, setGroupDragId] = useState<string | null>(null);
   const [groupOverId, setGroupOverId] = useState<string | null>(null);
+  const [galleryCards, setGalleryCards] = useState<GalleryCard[]>([]);
+  const [gallerySelected, setGallerySelected] = useState<Set<string>>(new Set());
+  const gallerySelectedRef = useRef<Set<string>>(new Set());
+  const [galleryDragKey, setGalleryDragKey] = useState<string | null>(null);
+  const [galleryOverKey, setGalleryOverKey] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [thumbsProgress, setThumbsProgress] = useState<string | null>(null);
 
   const selectedGroup = useMemo(() => groups.find((g) => g.id === selectedGroupId) ?? null, [groups, selectedGroupId]);
@@ -89,17 +108,21 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
     const data = await api<{ groups: Group[] }>("/api/admin/groups");
     setGroups(data.groups);
     if (!keepSelection) {
-      if (data.groups[0]) setSelectedGroupId(data.groups[0].id);
+      setSelectedGroupId(GALLERY_VIEW_ID);
       return;
     }
-    if (selectedGroupId && !data.groups.some((g) => g.id === selectedGroupId)) {
-      setSelectedGroupId(data.groups[0]?.id ?? null);
-    } else if (!selectedGroupId && data.groups[0]) {
-      setSelectedGroupId(data.groups[0].id);
+    if (!selectedGroupId || (selectedGroupId !== GALLERY_VIEW_ID && !data.groups.some((g) => g.id === selectedGroupId))) {
+      setSelectedGroupId(GALLERY_VIEW_ID);
     }
   };
 
+  const loadGalleryCards = async () => {
+    const data = await api<{ cards: GalleryCard[] }>("/api/admin/gallery");
+    setGalleryCards(data.cards);
+  };
+
   const loadGroupMedia = async (groupId: string) => {
+    if (!groupId || groupId === GALLERY_VIEW_ID) { setMedia([]); return; }
     const data = await api<{ group: Group; media: Media[] }>(`/api/admin/groups/${groupId}`);
     setMedia(data.media);
     setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, ...data.group, count: data.media.length } : g)));
@@ -112,6 +135,13 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
 
   const clearSelection = useCallback(() => updateSelection(new Set()), [updateSelection]);
 
+  const updateGallerySelection = useCallback((next: Set<string>) => {
+    gallerySelectedRef.current = next;
+    setGallerySelected(next);
+  }, []);
+
+  const clearGallerySelection = useCallback(() => updateGallerySelection(new Set()), [updateGallerySelection]);
+
   const albumLabel = (id: string) => {
     const idx = groups.filter((g) => g.id !== INBOX_GROUP_ID).findIndex((g) => g.id === id);
     return `Альбом ${idx + 1}`;
@@ -119,7 +149,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
 
   useEffect(() => {
     if (!authed) return;
-    loadGroups(false).catch((e) => showNotice("err", e.message));
+    Promise.all([loadGroups(false), loadGalleryCards()]).catch((e) => showNotice("err", e.message));
   }, [authed]);
 
   useEffect(() => {
@@ -172,7 +202,8 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
       await api(`/api/admin/groups/${group.id}`, { method: "DELETE" });
       const next = groups.filter((g) => g.id !== group.id);
       setGroups(next);
-      if (selectedGroupId === group.id) setSelectedGroupId(next[0]?.id ?? null);
+      if (selectedGroupId === group.id) { setSelectedGroupId(GALLERY_VIEW_ID); setMedia([]); }
+      await loadGalleryCards();
       showNotice("ok", "Альбом удалён");
     } catch (e: any) {
       showNotice("err", e.message);
@@ -182,13 +213,129 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
   };
 
   const saveGroupOrder = async (reordered: Group[]) => {
-    const prev = groups;
+    const prevGroups = groups;
+    const prevCards = galleryCards;
     setGroups(reordered);
+    const albumIds = reordered.filter((g) => g.id !== INBOX_GROUP_ID).map((g) => g.id);
+    let ai = 0;
+    const nextCards = galleryCards.map((c) => {
+      if (c.isSingle) return c;
+      const id = albumIds[ai++] ?? c.id ?? "";
+      return { ...c, key: `group:${id}`, id };
+    });
+    setGalleryCards(nextCards);
     try {
       await api("/api/admin/groups", { method: "PATCH", body: JSON.stringify({ order: reordered.map((g) => g.id) }) });
+      await api("/api/admin/gallery/order", { method: "PATCH", body: JSON.stringify({ order: nextCards.map((c) => c.key) }) });
     } catch (e: any) {
-      setGroups(prev);
+      setGroups(prevGroups);
+      setGalleryCards(prevCards);
       showNotice("err", e.message || "Не удалось сохранить порядок альбомов");
+    }
+  };
+
+  const saveGalleryOrder = async (reordered: GalleryCard[]) => {
+    const prev = galleryCards;
+    setGalleryCards(reordered);
+    const albumOrder = reordered.filter((c) => !c.isSingle).map((c) => c.id).filter((id): id is string => !!id);
+    const nextGroups = [...groups].sort((a, b) => {
+      if (a.id === INBOX_GROUP_ID) return -1;
+      if (b.id === INBOX_GROUP_ID) return 1;
+      return albumOrder.indexOf(a.id) - albumOrder.indexOf(b.id);
+    });
+    setGroups(nextGroups);
+    try {
+      await api("/api/admin/gallery/order", { method: "PATCH", body: JSON.stringify({ order: reordered.map((c) => c.key) }) });
+      if (albumOrder.length > 0) {
+        await api("/api/admin/groups", { method: "PATCH", body: JSON.stringify({ order: nextGroups.map((g) => g.id) }) });
+      }
+    } catch (e: any) {
+      setGalleryCards(prev);
+      setGroups(groups);
+      showNotice("err", e.message || "Не удалось сохранить порядок галереи");
+    }
+  };
+
+  const toggleGallerySelect = useCallback((key: string) => {
+    const next = new Set(gallerySelectedRef.current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    updateGallerySelection(next);
+  }, [updateGallerySelection]);
+
+  const onGalleryDragStart = (e: React.DragEvent, key: string) => {
+    if ((e.target as HTMLElement).closest("button")) { e.preventDefault(); return; }
+    setGalleryDragKey(key);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", key);
+  };
+
+  const onGalleryDragOver = (e: React.DragEvent, key: string) => {
+    if (!galleryDragKey || galleryDragKey === key) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setGalleryOverKey(key);
+  };
+
+  const onGalleryDrop = async (e: React.DragEvent, targetKey: string) => {
+    e.preventDefault();
+    const sourceKey = galleryDragKey || e.dataTransfer.getData("text/plain");
+    setGalleryDragKey(null);
+    setGalleryOverKey(null);
+    if (!sourceKey || sourceKey === targetKey) return;
+    const from = galleryCards.findIndex((c) => c.key === sourceKey);
+    const to = galleryCards.findIndex((c) => c.key === targetKey);
+    if (from < 0 || to < 0) return;
+    const reordered = [...galleryCards];
+    const [moved] = reordered.splice(from, 1);
+    reordered.splice(to, 0, moved);
+    await saveGalleryOrder(reordered);
+    showNotice("ok", "Порядок галереи сохранён");
+  };
+
+  const bulkDeleteMedia = async (ids: string[]) => {
+    if (ids.length === 0 || deleting) return;
+    if (!window.confirm(`Удалить выбранные файлы (${ids.length})? Это нельзя отменить.`)) return;
+    setDeleting(true);
+    try {
+      const data = await api<{ count: number }>("/api/admin/media/bulk", { method: "DELETE", body: JSON.stringify({ ids }) });
+      clearSelection();
+      await Promise.all([loadGroupMedia(selectedGroupId ?? ""), loadGroups(true), loadGalleryCards()]);
+      showNotice("ok", `Удалено: ${data.count}`);
+    } catch (e: any) {
+      showNotice("err", e.message || "Не удалось удалить файлы");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const bulkDeleteGallery = async () => {
+    const keys = Array.from(gallerySelectedRef.current);
+    if (keys.length === 0 || deleting) return;
+    const cards = galleryCards.filter((c) => keys.includes(c.key));
+    const ids = Array.from(new Set(cards.flatMap((c) => c.mediaIds)));
+    const albumCount = cards.filter((c) => !c.isSingle).length;
+    const label = albumCount > 0
+      ? `Удалить выбранные карточки (${cards.length}: ${albumCount} альбомов, ${ids.length} файлов)? Это нельзя отменить.`
+      : `Удалить выбранные фото (${ids.length})? Это нельзя отменить.`;
+    if (!window.confirm(label)) return;
+    setDeleting(true);
+    try {
+      const albumIds = cards.filter((c) => !c.isSingle).map((c) => c.id).filter((id): id is string => !!id);
+      for (const id of albumIds) {
+        await api(`/api/admin/groups/${id}`, { method: "DELETE" });
+      }
+      const singleIds = cards.filter((c) => c.isSingle).flatMap((c) => c.mediaIds);
+      if (singleIds.length > 0) {
+        await api("/api/admin/media/bulk", { method: "DELETE", body: JSON.stringify({ ids: singleIds }) });
+      }
+      clearGallerySelection();
+      await Promise.all([loadGroups(true), loadGalleryCards()]);
+      showNotice("ok", `Удалено: ${albumIds.length} альбомов и ${singleIds.length} отдельных фото`);
+    } catch (e: any) {
+      showNotice("err", e.message || "Не удалось удалить выбранное");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -289,7 +436,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
       if (uploadInputRef.current) uploadInputRef.current.value = "";
       await loadGroups(true);
       setSelectedGroupId(INBOX_GROUP_ID);
-      await loadGroupMedia(INBOX_GROUP_ID);
+      await Promise.all([loadGroupMedia(INBOX_GROUP_ID), loadGalleryCards()]);
       if (ok > 0) showNotice("ok", `Загружено: ${ok}${failed ? `, ошибок: ${failed}` : ""}`);
       else showNotice("err", "Не удалось загрузить файлы");
     } catch (e: any) {
@@ -355,7 +502,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
       clearSelection();
       await loadGroups(true);
       setSelectedGroupId(data.group.id);
-      await loadGroupMedia(data.group.id);
+      await Promise.all([loadGroupMedia(data.group.id), loadGalleryCards()]);
       showNotice("ok", `Добавлено в альбом: ${data.added}`);
     } catch (e: any) {
       showNotice("err", e.message || "Не удалось добавить в альбом");
@@ -497,7 +644,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
           <div className="flex items-center justify-between gap-3 border-b border-[#DDD5C9] px-5 py-4">
             <div>
               <h2 className="font-sans text-[12px] font-semibold uppercase tracking-[0.2em] text-[#2B2520]">Альбомы</h2>
-              <p className="mt-1 font-sans text-[12px] text-[#7A7168]">{groups.length} шт. · перетащите для порядка</p>
+              <p className="mt-1 font-sans text-[12px] text-[#7A7168]">порядок карточек на сайте</p>
             </div>
             <button
               onClick={createGroup}
@@ -508,10 +655,23 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
             </button>
           </div>
           <div className="max-h-[70vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setSelectedGroupId(GALLERY_VIEW_ID)}
+              className={`flex w-full items-center gap-3 border-b border-[#E6DED2] px-4 py-4 text-left ${selectedGroupId === GALLERY_VIEW_ID ? "bg-[#F0EAE1]" : "hover:bg-[#F7F3ED]"}`}
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-[#E8E1D6] text-[#7A7168]">
+                <LayoutGrid className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-sans text-[14px] font-medium text-[#2B2520]">Вся галерея</span>
+                <span className="mt-1 block font-sans text-[12px] text-[#7A7168]">{galleryCards.length} карточек · порядок на сайте</span>
+              </span>
+            </button>
             {groups.length === 0 ? (
               <div className="px-5 py-10 text-center">
                 <p className="font-serif text-2xl text-[#5A534B]">Пока пусто</p>
-                <p className="mt-3 font-sans text-[13px] leading-6 text-[#7A7168]">Создайте первый альбом, например «Церемония».</p>
+                <p className="mt-3 font-sans text-[13px] leading-6 text-[#7A7168]">Загрузите первые фото — они появятся в галерее.</p>
               </div>
             ) : (
               <ul className="divide-y divide-[#E6DED2]">
@@ -551,7 +711,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
         </aside>
 
         <main className="min-w-0 border border-[#DDD5C9] bg-[#FBF8F3]">
-          {selectedIds.size > 0 && (
+          {selectedIds.size > 0 && selectedGroup && (
           <section className="sticky top-0 z-20 border-b border-[#DDD5C9] bg-[#F7F3ED] px-5 py-4 sm:px-6">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
               <p className="font-sans text-[12px] font-semibold uppercase tracking-[0.18em] text-[#2B2520]">
@@ -580,6 +740,15 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
               </button>
               <button
                 type="button"
+                onClick={() => bulkDeleteMedia(Array.from(selectedIdsRef.current))}
+                disabled={deleting || merging}
+                className="inline-flex items-center gap-2 border border-[#A14A3B] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A14A3B] hover:bg-[#A14A3B] hover:text-white disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                Удалить выбранные ({selectedIds.size})
+              </button>
+              <button
+                type="button"
                 onClick={clearSelection}
                 disabled={merging}
                 className="ml-auto font-sans text-[12px] text-[#7A7168] underline underline-offset-4 hover:text-[#2B2520] disabled:opacity-50"
@@ -590,7 +759,24 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
           </section>
         )}
 
-          {!selectedGroup ? (
+          {selectedGroupId === GALLERY_VIEW_ID ? (
+            <GalleryEditor
+              cards={galleryCards}
+              selected={gallerySelected}
+              dragKey={galleryDragKey}
+              overKey={galleryOverKey}
+              deleting={deleting}
+              onToggleSelect={toggleGallerySelect}
+              onClearSelection={clearGallerySelection}
+              onBulkDelete={bulkDeleteGallery}
+              onOpenAlbum={(id) => setSelectedGroupId(id)}
+              onDragStart={onGalleryDragStart}
+              onDragOver={onGalleryDragOver}
+              onDragLeave={(key) => setGalleryOverKey((cur) => (cur === key ? null : cur))}
+              onDrop={onGalleryDrop}
+              onDragEnd={() => { setGalleryDragKey(null); setGalleryOverKey(null); }}
+            />
+          ) : !selectedGroup ? (
             <div className="flex min-h-[420px] items-center justify-center px-6 py-16 text-center">
               <div>
                 <p className="font-serif text-3xl text-[#5A534B]">Выберите альбом</p>
@@ -602,7 +788,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
               key={selectedGroup.id}
               group={selectedGroup}
               media={media}
-              onChanged={async () => { await loadGroupMedia(selectedGroup.id); await loadGroups(); }}
+              onChanged={async () => { await Promise.all([loadGroupMedia(selectedGroup.id), loadGroups(true), loadGalleryCards()]); }}
               onReorderMedia={saveMediaOrder}
               onDeleteMedia={deleteMedia}
               onSetCover={setCover}
@@ -953,4 +1139,144 @@ function plural(n: number, one: string, few: string, many: string) {
   if (mod10 === 1) return one;
   if (mod10 >= 2 && mod10 <= 4) return few;
   return many;
+}
+
+function GalleryEditor({
+  cards,
+  selected,
+  dragKey,
+  overKey,
+  deleting,
+  onToggleSelect,
+  onClearSelection,
+  onBulkDelete,
+  onOpenAlbum,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+}: {
+  cards: GalleryCard[];
+  selected: Set<string>;
+  dragKey: string | null;
+  overKey: string | null;
+  deleting: boolean;
+  onToggleSelect: (key: string) => void;
+  onClearSelection: () => void;
+  onBulkDelete: () => void;
+  onOpenAlbum: (id: string) => void;
+  onDragStart: (e: React.DragEvent, key: string) => void;
+  onDragOver: (e: React.DragEvent, key: string) => void;
+  onDragLeave: (key: string) => void;
+  onDrop: (e: React.DragEvent, key: string) => void;
+  onDragEnd: () => void;
+}) {
+  if (cards.length === 0) {
+    return (
+      <div className="flex min-h-[420px] items-center justify-center px-6 py-16 text-center">
+        <div>
+          <p className="font-serif text-3xl text-[#5A534B]">Галерея пока пуста</p>
+          <p className="mt-3 font-sans text-[14px] leading-7 text-[#7A7168]">Загрузите фото или видео в «Новые загрузки» — они появятся здесь.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#DDD5C9] bg-[#FBF8F3] px-5 py-4 sm:px-6">
+        <div>
+          <h2 className="font-serif text-3xl font-medium tracking-tight text-[#2B2520]">Вся галерея</h2>
+          <p className="mt-1 font-sans text-[12px] text-[#7A7168]">
+            {cards.length} карточек · перетащите, чтобы изменить порядок на сайте; галочкой можно выбрать несколько для удаления
+          </p>
+        </div>
+        {selected.size > 0 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-[#2B2520]">
+              Выбрано: {selected.size}
+            </span>
+            <button
+              type="button"
+              onClick={onBulkDelete}
+              disabled={deleting}
+              className="inline-flex items-center gap-2 border border-[#A14A3B] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A14A3B] hover:bg-[#A14A3B] hover:text-white disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              Удалить выбранные ({selected.size})
+            </button>
+            <button
+              type="button"
+              onClick={onClearSelection}
+              disabled={deleting}
+              className="font-sans text-[12px] text-[#7A7168] underline underline-offset-4 hover:text-[#2B2520]"
+            >
+              Снять выбор
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="columns-2 gap-0 sm:columns-3 lg:columns-4">
+        {cards.map((card) => {
+          const cover = card.cover;
+          if (!cover) return null;
+          const ratio = cover.width && cover.height ? `${cover.width} / ${cover.height}` : null;
+          const badge = card.photos && card.videos
+            ? `${card.photos} фото · ${card.videos} видео`
+            : card.videos
+              ? `${card.videos} видео`
+              : `${card.photos} фото`;
+          const isSelected = selected.has(card.key);
+          return (
+            <div
+              key={card.key}
+              draggable
+              onDragStart={(e) => onDragStart(e, card.key)}
+              onDragOver={(e) => onDragOver(e, card.key)}
+              onDragLeave={() => onDragLeave(card.key)}
+              onDrop={(e) => onDrop(e, card.key)}
+              onDragEnd={onDragEnd}
+              className={`group relative block w-full break-inside-avoid overflow-hidden cursor-grab active:cursor-grabbing ${dragKey === card.key ? "opacity-50" : ""} ${overKey === card.key ? "outline outline-4 outline-[#8C7A5B]" : ""} ${isSelected ? "outline outline-4 outline-[#A14A3B]" : ""}`}
+            >
+              <button
+                type="button"
+                draggable={false}
+                onClick={(e) => { e.stopPropagation(); onToggleSelect(card.key); }}
+                aria-label={isSelected ? "Снять выбор" : "Выбрать"}
+                className="absolute left-2 top-2 z-10 bg-white/90 p-1.5 text-[#2B2520] shadow-sm"
+              >
+                {isSelected ? <CheckSquare className="h-5 w-5 text-[#A14A3B]" /> : <Square className="h-5 w-5" />}
+              </button>
+              <div className="relative w-full bg-[#EFEAE2]" style={ratio ? { aspectRatio: ratio } : undefined}>
+                <img
+                  src={cover.thumbSrc || cover.src}
+                  alt=""
+                  loading="eager"
+                  decoding="async"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              {!card.isSingle && (
+                <>
+                  <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1.5 bg-black/50 px-2.5 py-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
+                    <Images className="h-3 w-3" />
+                    {badge}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); if (card.id) onOpenAlbum(card.id); }}
+                    className="absolute bottom-2 right-2 bg-white/90 px-2.5 py-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2B2520] opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
+                  >
+                    Открыть →
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
