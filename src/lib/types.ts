@@ -4,6 +4,7 @@ export type MediaItem = {
   id: string;
   kind: MediaKind;
   src: string;
+  thumbSrc?: string;
   filename: string;
   width: number | null;
   height: number | null;
@@ -16,7 +17,7 @@ export type GalleryGroup = {
   title: string;
   isSingle: boolean;
   coverId: string | null;
-  cover: { id: string; kind: MediaKind; src: string; width: number | null; height: number | null } | null;
+  cover: { id: string; kind: MediaKind; src: string; thumbSrc?: string; width: number | null; height: number | null } | null;
   count: number;
   media: MediaItem[];
 };

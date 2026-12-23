@@ -30,6 +30,9 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   const media = await getMedia(id);
   if (!media) return NextResponse.json({ error: "Not found" }, { status: 404 });
   await deleteMedia(id);
-  try { await removeObject(media.object_key); } catch (e) { console.error("minio delete failed", e); }
+  const keys = [media.object_key, media.thumb_key].filter((k): k is string => !!k);
+  for (const key of keys) {
+    try { await removeObject(key); } catch (e) { console.error("minio delete failed", e); }
+  }
   return NextResponse.json({ ok: true });
 }

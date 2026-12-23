@@ -7,6 +7,7 @@ function toMediaItem(m: Awaited<ReturnType<typeof listMediaByGroup>>[number]): M
     id: m.id,
     kind: m.kind,
     src: `/api/media/file/${m.id}`,
+    thumbSrc: `/api/media/file/${m.id}?thumb=1`,
     filename: m.filename,
     width: m.width ?? null,
     height: m.height ?? null,
@@ -25,6 +26,7 @@ function coverFor(
     id: found.id,
     kind: found.kind,
     src: found.src,
+    thumbSrc: found.thumbSrc,
     width: found.width,
     height: found.height,
   };

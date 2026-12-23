@@ -17,22 +17,28 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
   const item = await getMedia(id);
   if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const stat = await getObjectStat(item.object_key);
-  const size = stat.size;
-  const contentType = item.mime || stat.metaData?.["content-type"] || "application/octet-stream";
-  const range = parseRange(request.headers.get("range"), size);
   const download = request.nextUrl.searchParams.get("download") === "1";
+  const wantThumb = !download && request.nextUrl.searchParams.get("thumb") === "1" && !!item.thumb_key;
+  const objectKey = wantThumb ? item.thumb_key! : item.object_key;
+
+  const stat = await getObjectStat(objectKey);
+  const size = stat.size;
+  const contentType = wantThumb
+    ? "image/jpeg"
+    : item.mime || stat.metaData?.["content-type"] || "application/octet-stream";
+  const range = parseRange(request.headers.get("range"), size);
 
   const baseHeaders: Record<string, string> = {
     "Accept-Ranges": "bytes",
     "Content-Type": contentType,
-    "Cache-Control": "private, max-age=3600",
+    // Файл по id неизменен — миниатюры и оригиналы можно кешировать надолго.
+    "Cache-Control": download ? "private, no-store" : "public, max-age=31536000, immutable",
     "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(item.filename || item.id)}`,
   };
 
   if (range) {
     const length = range.end - range.start + 1;
-    const stream = await getPartialObject(item.object_key, range.start, length);
+    const stream = await getPartialObject(objectKey, range.start, length);
     return new NextResponse(stream as any, {
       status: 206,
       headers: {
@@ -43,7 +49,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
     });
   }
 
-  const stream = await getObjectStream(item.object_key);
+  const stream = await getObjectStream(objectKey);
   return new NextResponse(stream as any, {
     status: 200,
     headers: { ...baseHeaders, "Content-Length": String(size) },

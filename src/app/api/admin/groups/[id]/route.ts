@@ -36,7 +36,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   const group = await getGroup(id);
   if (!group) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const media = await listMediaByGroup(id);
-  await removeObjects(media.map((m) => m.object_key));
+  await removeObjects(media.flatMap((m) => [m.object_key, m.thumb_key].filter((k): k is string => !!k)));
   await deleteGroup(id);
   return NextResponse.json({ ok: true });
 }

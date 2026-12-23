@@ -185,7 +185,6 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
                         {item.kind === "photo" ? (
                           <PhotoCard
                             item={item}
-                            index={index}
                             onOpen={() => {
                               if (!selectMode) setLightbox({ items, index });
                               else toggleSelect(item.id);
@@ -261,13 +260,9 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
   const sizeStyle = ratio ? { aspectRatio: ratio } : undefined;
 
   return (
-    <motion.button
+    <button
       type="button"
       onClick={onOpen}
-      initial={{ opacity: 0, y: 18 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-40px" }}
-      transition={{ duration: 0.55, delay: Math.min(index * 0.04, 0.3), ease: [0.22, 1, 0.36, 1] }}
       className="group block w-full overflow-hidden border border-sand/70 bg-white text-left transition-shadow duration-300 hover:shadow-[0_12px_32px_rgba(40,34,28,0.12)]"
     >
       <div
@@ -278,10 +273,23 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
           cover.kind === "photo" ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={cover.src}
+              src={cover.thumbSrc || cover.src}
               alt={group.isSingle ? "" : group.title || "Альбом"}
-              loading="lazy"
-              decoding="async"
+              loading="eager"
+              decoding={index < 6 ? "sync" : "async"}
+              fetchPriority={index < 6 ? "high" : "auto"}
+              className={
+                ratio
+                  ? "block h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+                  : "block h-auto w-full transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+              }
+            />
+          ) : cover.thumbSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={cover.thumbSrc}
+              alt={group.isSingle ? "" : group.title || "Альбом"}
+              loading="eager"
               className={
                 ratio
                   ? "block h-full w-full object-contain transition-transform duration-700 ease-out group-hover:scale-[1.02]"
@@ -324,7 +332,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
           </span>
         </div>
       )}
-    </motion.button>
+    </button>
   );
 }
 

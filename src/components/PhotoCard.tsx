@@ -1,21 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "framer-motion";
 import { Check, Download } from "lucide-react";
 import type { MediaItem } from "@/lib/types";
 import { prettyFileName, triggerDownload } from "@/lib/download";
 
 export default function PhotoCard({
   item,
-  index,
   onOpen,
   selectMode,
   selected,
   onToggleSelect,
 }: {
   item: MediaItem;
-  index: number;
   onOpen: () => void;
   selectMode: boolean;
   selected: boolean;
@@ -24,13 +21,7 @@ export default function PhotoCard({
   const [loaded, setLoaded] = useState(false);
 
   return (
-    <motion.figure
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ duration: 0.7, delay: Math.min(index * 0.04, 0.5), ease: [0.22, 1, 0.36, 1] }}
-      className="group relative"
-    >
+    <figure className="group relative">
       <button
         type="button"
         onClick={() => (selectMode ? onToggleSelect() : onOpen())}
@@ -40,9 +31,9 @@ export default function PhotoCard({
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={item.src}
+          src={item.thumbSrc || item.src}
           alt={prettyFileName(item.filename)}
-          loading="lazy"
+          loading="eager"
           decoding="async"
           onLoad={() => setLoaded(true)}
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-[1.025]"
@@ -75,6 +66,6 @@ export default function PhotoCard({
           <Download className="h-4 w-4" strokeWidth={1.5} />
         </button>
       )}
-    </motion.figure>
+    </figure>
   );
 }

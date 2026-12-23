@@ -16,6 +16,7 @@ export type MediaRow = {
   group_id: string;
   kind: "photo" | "video";
   object_key: string;
+  thumb_key: string | null;
   filename: string;
   mime: string;
   size: number;
@@ -65,6 +66,10 @@ function getDb(): Database.Database {
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
       );
     `);
+    const mediaColumns = db.prepare("PRAGMA table_info(media)").all() as { name: string }[];
+    if (!mediaColumns.some((c) => c.name === "thumb_key")) {
+      db.exec("ALTER TABLE media ADD COLUMN thumb_key TEXT");
+    }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_media_group ON media(group_id, sort_order, created_at);`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_groups_sort ON groups(sort_order, created_at);`);
     db.prepare(
@@ -167,7 +172,10 @@ export async function getMedia(id: string): Promise<MediaRow | undefined> {
 }
 
 export async function createMedia(
-  row: Omit<MediaRow, "id" | "created_at" | "sort_order"> & { sort_order?: number }
+  row: Omit<MediaRow, "id" | "created_at" | "sort_order" | "thumb_key"> & {
+    thumb_key?: string | null;
+    sort_order?: number;
+  }
 ): Promise<MediaRow> {
   const db = getDb();
   const id = uid("m_");
@@ -179,13 +187,14 @@ export async function createMedia(
     sort = Number(maxRow?.max ?? -1) + 1;
   }
   const created = db.prepare(
-    `INSERT INTO media (id, group_id, kind, object_key, filename, mime, size, width, height, duration, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+    `INSERT INTO media (id, group_id, kind, object_key, thumb_key, filename, mime, size, width, height, duration, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
   ).get(
     id,
     row.group_id,
     row.kind,
     row.object_key,
+    row.thumb_key ?? null,
     row.filename,
     row.mime,
     row.size,
@@ -199,7 +208,7 @@ export async function createMedia(
 
 export async function updateMedia(
   id: string,
-  fields: Partial<Pick<MediaRow, "group_id" | "sort_order" | "width" | "height" | "duration" | "filename">>
+  fields: Partial<Pick<MediaRow, "group_id" | "sort_order" | "width" | "height" | "duration" | "filename" | "thumb_key">>
 ): Promise<MediaRow | undefined> {
   const current = await getMedia(id);
   if (!current) return undefined;
@@ -207,9 +216,9 @@ export async function updateMedia(
   const db = getDb();
   const row = db.prepare(
     `UPDATE media
-     SET group_id=?, sort_order=?, width=?, height=?, duration=?, filename=?
+     SET group_id=?, sort_order=?, width=?, height=?, duration=?, filename=?, thumb_key=?
      WHERE id=? RETURNING *`
-  ).get(next.group_id, next.sort_order, next.width, next.height, next.duration, next.filename, id) as any;
+  ).get(next.group_id, next.sort_order, next.width, next.height, next.duration, next.filename, next.thumb_key, id) as any;
   return row ? normalizeMediaRow(row) : undefined;
 }
 

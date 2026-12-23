@@ -14,6 +14,7 @@ type Media = {
   group_id: string;
   kind: "photo" | "video";
   object_key: string;
+  thumb_key: string | null;
   filename: string;
   mime: string;
   size: number;
@@ -69,6 +70,9 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
   const [mergeTitle, setMergeTitle] = useState("");
   const [showNewAlbum, setShowNewAlbum] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [groupDragId, setGroupDragId] = useState<string | null>(null);
+  const [groupOverId, setGroupOverId] = useState<string | null>(null);
+  const [thumbsProgress, setThumbsProgress] = useState<string | null>(null);
 
   const selectedGroup = useMemo(() => groups.find((g) => g.id === selectedGroupId) ?? null, [groups, selectedGroupId]);
   const isInbox = selectedGroupId === INBOX_GROUP_ID;
@@ -180,20 +184,57 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
     }
   };
 
-  const moveGroup = async (groupId: string, dir: -1 | 1) => {
-    const idx = groups.findIndex((g) => g.id === groupId);
-    const nextIdx = idx + dir;
-    if (idx < 0 || nextIdx < 0 || nextIdx >= groups.length) return;
-    const reordered = [...groups];
-    const [item] = reordered.splice(idx, 1);
-    reordered.splice(nextIdx, 0, item);
+  const saveGroupOrder = async (reordered: Group[]) => {
+    const prev = groups;
     setGroups(reordered);
     try {
       await api("/api/admin/groups", { method: "PATCH", body: JSON.stringify({ order: reordered.map((g) => g.id) }) });
     } catch (e: any) {
-      showNotice("err", e.message);
-      loadGroups();
+      setGroups(prev);
+      showNotice("err", e.message || "Не удалось сохранить порядок альбомов");
     }
+  };
+
+  const moveGroup = async (groupId: string, dir: -1 | 1) => {
+    const idx = groups.findIndex((g) => g.id === groupId);
+    const nextIdx = idx + dir;
+    const inboxIdx = groups.findIndex((g) => g.id === INBOX_GROUP_ID);
+    if (idx < 0 || nextIdx < 0 || nextIdx >= groups.length) return;
+    if (inboxIdx >= 0 && (idx === inboxIdx || nextIdx === inboxIdx)) return;
+    const reordered = [...groups];
+    const [item] = reordered.splice(idx, 1);
+    reordered.splice(nextIdx, 0, item);
+    await saveGroupOrder(reordered);
+  };
+
+  const onGroupDragStart = (e: React.DragEvent, id: string) => {
+    if (id === INBOX_GROUP_ID || (e.target as HTMLElement).closest("button")) { e.preventDefault(); return; }
+    setGroupDragId(id);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+  };
+
+  const onGroupDragOver = (e: React.DragEvent, id: string) => {
+    if (!groupDragId || groupDragId === id || id === INBOX_GROUP_ID) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setGroupOverId(id);
+  };
+
+  const onGroupDrop = async (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    const sourceId = groupDragId || e.dataTransfer.getData("text/plain");
+    setGroupDragId(null);
+    setGroupOverId(null);
+    if (!sourceId || sourceId === targetId || sourceId === INBOX_GROUP_ID || targetId === INBOX_GROUP_ID) return;
+    const from = groups.findIndex((g) => g.id === sourceId);
+    const to = groups.findIndex((g) => g.id === targetId);
+    if (from < 0 || to < 0) return;
+    const reordered = [...groups];
+    const [moved] = reordered.splice(from, 1);
+    reordered.splice(to, 0, moved);
+    await saveGroupOrder(reordered);
+    showNotice("ok", "Порядок альбомов сохранён");
   };
 
   const saveMediaOrder = async (reordered: Media[]) => {
@@ -234,8 +275,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
       const batchSize = 10;
       for (let i = 0; i < selectedFiles.length; i += batchSize) {
         const batch = selectedFiles.slice(i, i + batchSize);
-        const form = new FormData();
-        for (const f of batch) form.append("files", f);
+        const form = await buildUploadForm(batch);
         try {
           const data = await api<{ created: { id: string; filename: string; kind: "photo" | "video" }[]; errors: unknown[] }>(
             "/api/admin/upload",
@@ -243,21 +283,6 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
           );
           ok += data.created.length;
           failed += data.errors.length;
-          for (const createdItem of data.created) {
-            const original = batch.find((f) => f.name === createdItem.filename) || batch[0];
-            if (!original) continue;
-            try {
-              const meta = await readMediaMeta(original, createdItem.kind);
-              if (meta.width || meta.height || meta.duration) {
-                await api(`/api/admin/media/${createdItem.id}`, {
-                  method: "PATCH",
-                  body: JSON.stringify(meta),
-                });
-              }
-            } catch {
-              // метаданные необязательны
-            }
-          }
         } catch (e: any) {
           failed += batch.length;
           showNotice("err", e.message || "Ошибка загрузки");
@@ -274,6 +299,43 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
       showNotice("err", e.message || "Ошибка загрузки");
     } finally {
       setBusy(null);
+    }
+  };
+
+  const buildMissingThumbs = async () => {
+    if (thumbsProgress) return;
+    setThumbsProgress("поиск...");
+    try {
+      const data = await api<{ groups: (Group & { media: Media[] })[] }>("/api/admin/groups");
+      const missing = data.groups.flatMap((g) => g.media).filter((m) => !m.thumb_key);
+      if (missing.length === 0) {
+        showNotice("ok", "Миниатюры готовы для всех файлов");
+        return;
+      }
+      let done = 0;
+      let failed = 0;
+      for (const item of missing) {
+        setThumbsProgress(`${done + failed + 1} / ${missing.length}`);
+        try {
+          const res = await fetch(`/api/media/file/${item.id}`);
+          if (!res.ok) { failed++; continue; }
+          const blob = await res.blob();
+          const file = new File([blob], item.filename, { type: item.mime || blob.type || "application/octet-stream" });
+          const meta = await readMediaMetaAndThumb(file, item.kind);
+          if (!meta.thumb) { failed++; continue; }
+          const form = new FormData();
+          form.append("thumb", meta.thumb, "thumb.jpg");
+          await api(`/api/admin/media/${item.id}/thumb`, { method: "PATCH", body: form });
+          done++;
+        } catch { failed++; }
+      }
+      await loadGroups(true);
+      if (selectedGroupId) await loadGroupMedia(selectedGroupId);
+      showNotice("ok", `Миниатюры созданы: ${done}${failed ? `, пропущено: ${failed}` : ""}`);
+    } catch (e: any) {
+      showNotice("err", e.message || "Не удалось создать миниатюры");
+    } finally {
+      setThumbsProgress(null);
     }
   };
 
@@ -378,9 +440,20 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
               <h1 className="font-serif text-2xl font-medium tracking-tight text-[#2B2520]">Админка</h1>
             </div>
           </div>
-          <button onClick={logout} className="inline-flex items-center gap-2 font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-[#6F665D] hover:text-[#2B2520]">
-            <LogOut className="h-4 w-4" /> Выйти
-          </button>
+          <div className="flex items-center gap-5">
+            <button
+              onClick={buildMissingThumbs}
+              disabled={!!thumbsProgress}
+              title="Создать лёгкие миниатюры для уже загруженных фото и видео, чтобы галерея открывалась быстрее"
+              className="inline-flex items-center gap-2 border border-[#DDD5C9] px-3 py-2 font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6F665D] hover:border-[#2B2520] hover:text-[#2B2520] disabled:opacity-60"
+            >
+              {thumbsProgress ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}
+              {thumbsProgress ? `Миниатюры: ${thumbsProgress}` : "Оптимизировать фото"}
+            </button>
+            <button onClick={logout} className="inline-flex items-center gap-2 font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-[#6F665D] hover:text-[#2B2520]">
+              <LogOut className="h-4 w-4" /> Выйти
+            </button>
+          </div>
         </div>
       </header>
 
@@ -434,7 +507,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
           <div className="flex items-center justify-between gap-3 border-b border-[#DDD5C9] px-5 py-4">
             <div>
               <h2 className="font-sans text-[12px] font-semibold uppercase tracking-[0.2em] text-[#2B2520]">Альбомы</h2>
-              <p className="mt-1 font-sans text-[12px] text-[#7A7168]">{groups.length} шт.</p>
+              <p className="mt-1 font-sans text-[12px] text-[#7A7168]">{groups.length} шт. · перетащите для порядка</p>
             </div>
             <button
               onClick={createGroup}
@@ -453,8 +526,18 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
             ) : (
               <ul className="divide-y divide-[#E6DED2]">
                 {groups.map((g, idx) => (
-                  <li key={g.id} className={`${selectedGroupId === g.id ? "bg-[#F0EAE1]" : "bg-transparent hover:bg-[#F7F3ED]"}`}>
+                  <li
+                    key={g.id}
+                    draggable={g.id !== INBOX_GROUP_ID}
+                    onDragStart={(e) => onGroupDragStart(e, g.id)}
+                    onDragOver={(e) => onGroupDragOver(e, g.id)}
+                    onDragLeave={() => setGroupOverId((cur) => (cur === g.id ? null : cur))}
+                    onDrop={(e) => onGroupDrop(e, g.id)}
+                    onDragEnd={() => { setGroupDragId(null); setGroupOverId(null); }}
+                    className={`${selectedGroupId === g.id ? "bg-[#F0EAE1]" : "bg-transparent hover:bg-[#F7F3ED]"} ${groupDragId === g.id ? "opacity-50" : ""} ${groupOverId === g.id ? "border-t-2 border-[#8C7A5B]" : ""}`}
+                  >
                     <button type="button" onClick={() => setSelectedGroupId(g.id)} className="flex w-full items-start gap-3 px-4 py-4 text-left">
+                      {g.id !== INBOX_GROUP_ID && <GripVertical className="mt-1 h-4 w-4 shrink-0 cursor-grab text-[#A79D90]" />}
                       <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center bg-[#E8E1D6] text-[#7A7168]">
                         {g.cover?.kind === "video" ? <Film className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />}
                       </div>
@@ -638,9 +721,7 @@ function GroupEditor({
     const batchSize = 10;
     for (let i = 0; i < list.length; i += batchSize) {
       const batch = list.slice(i, i + batchSize);
-      const form = new FormData();
-      form.append("groupId", group.id);
-      for (const f of batch) form.append("files", f);
+      const form = await buildUploadForm(batch, group.id);
       try {
         const res = await fetch("/api/admin/upload", { method: "POST", body: form });
         const data = await res.json().catch(() => ({}));
@@ -649,24 +730,6 @@ function GroupEditor({
         const errors = Array.isArray((data as any).errors) ? (data as any).errors : [];
         ok += created.length;
         failed += errors.length;
-
-        // best-effort: detect dimensions/duration in browser and patch
-        for (const createdItem of created) {
-          const original = batch.find((f) => f.name === createdItem.filename) || batch[0];
-          if (!original) continue;
-          try {
-            const meta = await readMediaMeta(original, createdItem.kind);
-            if (meta.width || meta.height || meta.duration) {
-              await fetch(`/api/admin/media/${createdItem.id}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(meta),
-              });
-            }
-          } catch {
-            // ignore meta errors
-          }
-        }
       } catch (e: any) {
         failed += batch.length;
         showNotice("err", e.message || "Ошибка загрузки");
@@ -767,7 +830,7 @@ function GroupEditor({
                 <div className="relative aspect-[4/5] overflow-hidden bg-[#E8E1D6]">
                   {item.kind === "photo" ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/api/media/file/${item.id}`} alt={item.filename} className="h-full w-full object-cover" loading="lazy" />
+                    <img src={`/api/media/file/${item.id}?thumb=1`} alt={item.filename} className="h-full w-full object-cover" />
                   ) : (
                     <div className="relative flex h-full w-full items-center justify-center bg-[#2B2520] text-[#F6F3EE]">
                       <video src={`/api/media/file/${item.id}#t=0.1`} className="absolute inset-0 h-full w-full object-cover opacity-70" muted playsInline preload="metadata" />
@@ -812,28 +875,99 @@ function GroupEditor({
   );
 }
 
-function readMediaMeta(file: File, kind: "photo" | "video"): Promise<{ width?: number; height?: number; duration?: number }> {
+type MediaMetaResult = {
+  width?: number;
+  height?: number;
+  duration?: number;
+  thumb?: Blob;
+};
+
+function mediaKind(file: File): "photo" | "video" {
+  const m = (file.type || "").toLowerCase();
+  if (m.startsWith("video/") || /\.(mp4|webm|mov|m4v|ogg)$/i.test(file.name)) return "video";
+  return "photo";
+}
+
+async function buildUploadForm(files: File[], groupId?: string): Promise<FormData> {
+  const metas = await Promise.all(files.map((f) => readMediaMetaAndThumb(f, mediaKind(f))));
+  const form = new FormData();
+  if (groupId) form.append("groupId", groupId);
+  files.forEach((f, idx) => {
+    form.append("files", f);
+    const meta = metas[idx];
+    const thumb = meta?.thumb;
+    if (thumb) form.append(`thumb_${idx}`, thumb, `thumb-${idx}.jpg`);
+    const info = {
+      width: meta?.width || undefined,
+      height: meta?.height || undefined,
+      duration: meta?.duration || undefined,
+    };
+    if (info.width || info.height || info.duration) {
+      form.append(`meta_${idx}`, JSON.stringify(info));
+    }
+  });
+  return form;
+}
+
+function canvasThumb(source: CanvasImageSource, sw: number, sh: number): Promise<Blob | null> {
+  if (!sw || !sh) return Promise.resolve(null);
+  const maxSide = 1200;
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.resolve(null);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.8));
+}
+
+function readMediaMetaAndThumb(file: File, kind: "photo" | "video"): Promise<MediaMetaResult> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
-    const cleanup = () => URL.revokeObjectURL(url);
+    let settled = false;
+    const done = (result: MediaMetaResult) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(result);
+    };
+    const guard = window.setTimeout(() => done({}), 6000);
+    const finish = (result: MediaMetaResult) => { window.clearTimeout(guard); done(result); };
+
     if (kind === "photo") {
       const img = new window.Image();
-      img.onload = () => { const meta = { width: img.naturalWidth, height: img.naturalHeight }; cleanup(); resolve(meta); };
-      img.onerror = () => { cleanup(); resolve({}); };
+      img.onload = async () => {
+        const base = { width: img.naturalWidth, height: img.naturalHeight };
+        try {
+          const thumb = await canvasThumb(img, img.naturalWidth, img.naturalHeight);
+          finish({ ...base, thumb: thumb || undefined });
+        } catch { finish(base); }
+      };
+      img.onerror = () => finish({});
       img.src = url;
     } else {
       const video = document.createElement("video");
-      video.preload = "metadata";
-      video.onloadedmetadata = () => {
-        const meta = {
-          width: video.videoWidth || undefined,
-          height: video.videoHeight || undefined,
-          duration: Number.isFinite(video.duration) ? video.duration : undefined,
-        };
-        cleanup();
-        resolve(meta);
+      video.preload = "auto";
+      video.muted = true;
+      video.playsInline = true;
+      const base = (): MediaMetaResult => ({
+        width: video.videoWidth || undefined,
+        height: video.videoHeight || undefined,
+        duration: Number.isFinite(video.duration) ? video.duration : undefined,
+      });
+      video.onloadeddata = () => {
+        const target = Math.min(0.2, Number.isFinite(video.duration) && video.duration > 0 ? video.duration / 10 : 0.2);
+        if (target <= 0) { finish(base()); return; }
+        try { video.currentTime = target; } catch { finish(base()); }
       };
-      video.onerror = () => { cleanup(); resolve({}); };
+      video.onseeked = async () => {
+        try {
+          const thumb = await canvasThumb(video, video.videoWidth, video.videoHeight);
+          finish({ ...base(), thumb: thumb || undefined });
+        } catch { finish(base()); }
+      };
+      video.onerror = () => finish({});
       video.src = url;
     }
   });
