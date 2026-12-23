@@ -9,7 +9,7 @@ services:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
     volumes:
-      - minio_data:/data
+      - ./minio_data:/data
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
@@ -28,6 +28,8 @@ services:
     #   dockerfile: Dockerfile
     ports:
       - "3229:3000"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me}
       AUTH_SECRET: ${AUTH_SECRET:-change-me-to-a-long-random-string}
@@ -38,18 +40,15 @@ services:
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-wedding-media}
       DATABASE_PATH: /app/data/app.db
+      TMPDIR: /app/data/tmp
     volumes:
-      - sqlite_data:/app/data
+      - ./sqlite_data:/app/data
     depends_on:
       minio:
         condition: service_started
     restart: unless-stopped
     networks:
       - app
-
-volumes:
-  minio_data:
-  sqlite_data:
 
 networks:
   app:

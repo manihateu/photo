@@ -36,7 +36,7 @@ function getDb(): DatabaseSync {
     const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), "data", "app.db");
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     const db = new DatabaseSync(dbPath);
-    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA journal_mode = DELETE;");
     db.exec("PRAGMA foreign_keys = ON;");
     db.exec("PRAGMA busy_timeout = 5000;");
     db.exec(`
