@@ -40,7 +40,7 @@ export default function DownloadAllSection({
         </h2>
         <p className="mx-auto mt-5 max-w-xl font-sans text-[15px] leading-7 text-stone">
           Скачайте сразу все фото и видео одним архивом. Можно выбрать только фотографии
-          или только видео. Отдельные файлы удобно отмечать галочками внутри альбома.
+          или только видео. Один файл можно скачать при просмотре на весь экран, а несколько отметить галочками внутри альбома.
         </p>
 
         <div className="mt-10 flex justify-center">

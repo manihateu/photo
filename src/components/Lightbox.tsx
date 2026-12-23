@@ -36,16 +36,11 @@ export default function Lightbox({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowRight") navigate(1);
-      else if (e.key === "ArrowLeft") navigate(-1);
+      else if (e.key === "ArrowRight") { e.preventDefault(); navigate(1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); navigate(-1); }
     };
     window.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [open, navigate, onClose]);
 
   useEffect(() => {

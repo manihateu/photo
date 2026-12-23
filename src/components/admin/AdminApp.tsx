@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import {
-  Upload, Trash2, LogOut, ChevronUp, ChevronDown, Image as ImageIcon,
+  Upload, Trash2, LogOut, ChevronUp, ChevronDown, GripVertical, Image as ImageIcon,
   Film, FolderPlus, Pencil, Star, ArrowLeft, LoaderCircle,
   Layers, CheckSquare, Square,
 } from "lucide-react";
@@ -196,19 +196,18 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
     }
   };
 
-  const moveMedia = async (mediaId: string, dir: -1 | 1) => {
-    const idx = media.findIndex((m) => m.id === mediaId);
-    const nextIdx = idx + dir;
-    if (idx < 0 || nextIdx < 0 || nextIdx >= media.length || !selectedGroupId) return;
-    const reordered = [...media];
-    const [item] = reordered.splice(idx, 1);
-    reordered.splice(nextIdx, 0, item);
+  const saveMediaOrder = async (reordered: Media[]) => {
+    if (!selectedGroupId || reordered.length === 0) return;
+    const prev = media;
     setMedia(reordered);
     try {
-      await api(`/api/admin/media/${mediaId}`, { method: "PATCH", body: JSON.stringify({ groupId: selectedGroupId, order: reordered.map((m) => m.id) }) });
+      await api(`/api/admin/media/${reordered[0].id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ groupId: selectedGroupId, order: reordered.map((m) => m.id) }),
+      });
     } catch (e: any) {
-      showNotice("err", e.message);
-      if (selectedGroupId) loadGroupMedia(selectedGroupId);
+      setMedia(prev);
+      showNotice("err", e.message || "Не удалось сохранить порядок");
     }
   };
 
@@ -550,7 +549,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
               group={selectedGroup}
               media={media}
               onChanged={async () => { await loadGroupMedia(selectedGroup.id); await loadGroups(); }}
-              onMoveMedia={moveMedia}
+              onReorderMedia={saveMediaOrder}
               onDeleteMedia={deleteMedia}
               onSetCover={setCover}
               showNotice={showNotice}
@@ -569,7 +568,7 @@ function GroupEditor({
   group,
   media,
   onChanged,
-  onMoveMedia,
+  onReorderMedia,
   onDeleteMedia,
   onSetCover,
   showNotice,
@@ -580,7 +579,7 @@ function GroupEditor({
   group: Group;
   media: Media[];
   onChanged: () => Promise<void>;
-  onMoveMedia: (id: string, dir: -1 | 1) => Promise<void>;
+  onReorderMedia: (ordered: Media[]) => Promise<void>;
   onDeleteMedia: (item: Media) => Promise<void>;
   onSetCover: (id: string) => Promise<void>;
   showNotice: (type: "ok" | "err", text: string) => void;
@@ -592,6 +591,40 @@ function GroupEditor({
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string>("");
   const [dragOver, setDragOver] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+
+  const onCardDragStart = (e: React.DragEvent, id: string) => {
+    if ((e.target as HTMLElement).closest("button")) { e.preventDefault(); return; }
+    setDragId(id);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+  };
+
+  const onCardDragOver = (e: React.DragEvent, id: string) => {
+    if (!dragId || dragId === id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    setOverId(id);
+  };
+
+  const onCardDrop = async (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const sourceId = dragId || e.dataTransfer.getData("text/plain");
+    setDragId(null);
+    setOverId(null);
+    if (!sourceId || sourceId === targetId) return;
+    const from = media.findIndex((m) => m.id === sourceId);
+    const to = media.findIndex((m) => m.id === targetId);
+    if (from < 0 || to < 0) return;
+    const reordered = [...media];
+    const [moved] = reordered.splice(from, 1);
+    reordered.splice(to, 0, moved);
+    await onReorderMedia(reordered);
+    showNotice("ok", "Порядок сохранён");
+  };
 
   const uploadFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
@@ -707,15 +740,28 @@ function GroupEditor({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 p-5 sm:p-6 md:grid-cols-3 xl:grid-cols-4">
+        <div>
+          {media.length > 1 && (
+            <p className="px-5 pt-4 font-sans text-[12px] text-[#8A8075] sm:px-6">
+              Перетащите карточку за любое место, чтобы изменить порядок.
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-4 p-5 sm:p-6 md:grid-cols-3 xl:grid-cols-4">
           {media.length > 0 ? media.map((item, idx) => {
             const isCover = group.cover_media_id === item.id || (!group.cover_media_id && idx === 0);
             return (
               <div
                 key={item.id}
+                draggable
+                onDragStart={(e) => onCardDragStart(e, item.id)}
+                onDragOver={(e) => onCardDragOver(e, item.id)}
+                onDragLeave={() => setOverId((cur) => (cur === item.id ? null : cur))}
+                onDrop={(e) => onCardDrop(e, item.id)}
+                onDragEnd={() => { setDragId(null); setOverId(null); }}
                 className={
-                  "group border border-[#DDD5C9] bg-white " +
-                  (selectedIds.has(item.id) ? "ring-2 ring-[#8C7A5B]" : "")
+                  "group cursor-grab border bg-white active:cursor-grabbing " +
+                  (dragId === item.id ? "opacity-50 border-[#DDD5C9] " : "border-[#DDD5C9] ") +
+                  (overId === item.id ? "ring-2 ring-[#8C7A5B]" : selectedIds.has(item.id) ? "ring-2 ring-[#8C7A5B]" : "")
                 }
               >
                 <div className="relative aspect-[4/5] overflow-hidden bg-[#E8E1D6]">
@@ -751,8 +797,7 @@ function GroupEditor({
                   <p className="truncate font-sans text-[12px] text-[#4F4740]" title={item.filename}>{item.filename}</p>
                   <p className="mt-1 font-sans text-[11px] text-[#8A8075]">{formatBytes(item.size)}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-1">
-                    <button onClick={() => onMoveMedia(item.id, -1)} disabled={idx === 0} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Раньше"><ChevronUp className="h-4 w-4" /></button>
-                    <button onClick={() => onMoveMedia(item.id, 1)} disabled={idx === media.length - 1} className="p-1.5 text-[#7A7168] hover:text-[#2B2520] disabled:opacity-30" title="Позже"><ChevronDown className="h-4 w-4" /></button>
+                    <span className="inline-flex p-1.5 text-[#8A8075]" title="Перетащите, чтобы изменить порядок"><GripVertical className="h-4 w-4" /></span>
                     <button onClick={() => onSetCover(item.id)} className={`p-1.5 ${isCover ? "text-[#B89B5E]" : "text-[#7A7168] hover:text-[#2B2520]"}`} title="Сделать обложкой"><Star className="h-4 w-4" /></button>
                     <button onClick={() => onDeleteMedia(item)} className="ml-auto p-1.5 text-[#A14A3B]/70 hover:text-[#A14A3B]" title="Удалить"><Trash2 className="h-4 w-4" /></button>
                   </div>
@@ -760,6 +805,7 @@ function GroupEditor({
               </div>
             );
           }) : null}
+          </div>
         </div>
       )}
     </div>

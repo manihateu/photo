@@ -9,14 +9,20 @@ import Lightbox from "@/components/Lightbox";
 import { submitArchiveByIds, triggerDownload } from "@/lib/download";
 import type { GalleryGroup, MediaItem } from "@/lib/types";
 
+type LightboxState = { items: MediaItem[]; index: number };
+
 export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const openGroup = useMemo(() => groups.find((g) => g.id === openGroupId) ?? null, [groups, openGroupId]);
+  const openGroup = useMemo(
+    () => groups.find((g) => g.id === openGroupId && !g.isSingle) ?? null,
+    [groups, openGroupId]
+  );
   const items = openGroup?.media ?? [];
+  const allMedia = useMemo(() => groups.flatMap((g) => g.media), [groups]);
 
   const selectedInGroup = useMemo(() => items.filter((m) => selected.has(m.id)), [items, selected]);
 
@@ -44,27 +50,36 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
 
   const closeGroup = () => {
     setOpenGroupId(null);
-    setLightboxIndex(null);
     setSelectMode(false);
     setSelected(new Set());
   };
 
-  // lock scroll when group modal open
+  // A loose (unmerged) photo is not an album: open it fullscreen right away,
+  // with arrow keys to browse through all photos and videos.
+  const openCard = (group: GalleryGroup) => {
+    if (group.isSingle) {
+      const index = allMedia.findIndex((m) => m.id === group.media[0]?.id);
+      if (index >= 0) setLightbox({ items: allMedia, index });
+      return;
+    }
+    setOpenGroupId(group.id);
+  };
+
+  // lock scroll while any overlay is open
   useEffect(() => {
-    if (!openGroup) return;
+    if (!openGroup && !lightbox) return;
     const prev = document.body.style.overflow;
-    // Lightbox handles its own lock; only lock when modal is open but lightbox isn't
-    if (lightboxIndex === null) document.body.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = prev; };
-  }, [openGroup, lightboxIndex]);
+  }, [openGroup, lightbox]);
 
   // escape closes group modal (lightbox handles its own escape)
   useEffect(() => {
-    if (!openGroup || lightboxIndex !== null) return;
+    if (!openGroup || lightbox !== null) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeGroup(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openGroup, lightboxIndex]);
+  }, [openGroup, lightbox]);
 
   return (
     <section id="gallery" className="px-4 py-20 sm:px-6 sm:py-28">
@@ -78,7 +93,7 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
               Моменты этого дня
             </h2>
             <p className="mt-4 max-w-xl font-sans text-[15px] leading-7 text-stone">
-              Нажмите на альбом, чтобы посмотреть фото и видео. Внутри можно отметить файлы галочками и скачать выбранные, либо скачать альбом целиком.
+              Нажмите на фото, чтобы открыть его на весь экран — стрелки ← → листают файлы. Альбомы открываются отдельно: внутри можно отметить нужные галочками и скачать выбранные.
             </p>
           </div>
         </div>
@@ -87,13 +102,13 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
           <div className="border border-sand/80 bg-linen/60 px-6 py-16 text-center">
             <p className="font-serif text-3xl text-ink/80">Скоро здесь появятся фото</p>
             <p className="mx-auto mt-4 max-w-md font-sans text-[14px] leading-7 text-stone">
-              Альбомы пока не добавлены — скоро здесь появятся первые моменты.
+              Фото пока не добавлены — скоро здесь появятся первые моменты.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {groups.map((group, i) => (
-              <GroupCard key={group.id} group={group} index={i} onOpen={() => setOpenGroupId(group.id)} />
+              <GroupCard key={group.id} group={group} index={i} onOpen={() => openCard(group)} />
             ))}
           </div>
         )}
@@ -169,7 +184,10 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
                           <PhotoCard
                             item={item}
                             index={index}
-                            onOpen={() => { if (!selectMode) setLightboxIndex(index); else toggleSelect(item.id); }}
+                            onOpen={() => {
+                              if (!selectMode) setLightbox({ items, index });
+                              else toggleSelect(item.id);
+                            }}
                             selectMode={selectMode}
                             selected={selected.has(item.id)}
                             onToggleSelect={() => toggleSelect(item.id)}
@@ -178,7 +196,10 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
                           <VideoCard
                             item={item}
                             index={index}
-                            onOpen={() => { if (!selectMode) setLightboxIndex(index); else toggleSelect(item.id); }}
+                            onOpen={() => {
+                              if (!selectMode) setLightbox({ items, index });
+                              else toggleSelect(item.id);
+                            }}
                             selectMode={selectMode}
                             selected={selected.has(item.id)}
                             onToggleSelect={() => toggleSelect(item.id)}
@@ -192,7 +213,7 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sand/70 px-5 py-4 sm:px-8">
                 <div className="font-sans text-[12px] text-stone">
-                  {selectMode && selectedInGroup.length > 0 ? `Выбрано: ${selectedInGroup.length}` : "Нажмите на фото для просмотра"}
+                  {selectMode && selectedInGroup.length > 0 ? `Выбрано: ${selectedInGroup.length}` : "Нажмите на фото для просмотра на весь экран"}
                 </div>
                 <div className="flex items-center gap-3">
                   {selectMode && (
@@ -216,10 +237,10 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
       </AnimatePresence>
 
       <Lightbox
-        items={items}
-        index={lightboxIndex}
-        onClose={() => setLightboxIndex(null)}
-        onIndexChange={setLightboxIndex}
+        items={lightbox?.items ?? []}
+        index={lightbox?.index ?? null}
+        onClose={() => setLightbox(null)}
+        onIndexChange={(i) => setLightbox((prev) => (prev ? { ...prev, index: i } : null))}
       />
     </section>
   );
@@ -250,7 +271,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={cover.src}
-            alt={group.title || "Альбом"}
+            alt={group.isSingle ? "" : group.title || "Альбом"}
             loading="lazy"
             decoding="async"
             className="absolute inset-0 h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-[1.03]"
@@ -272,12 +293,14 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
       )}
 
       <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-black/10" />
-      <div className="absolute inset-x-0 top-0 p-5 sm:p-6">
-        <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.28em] text-white/80">Альбом</p>
-        <h3 className="mt-2 font-serif text-3xl font-medium leading-tight tracking-tight text-white sm:text-4xl">
-          {group.title || "Без названия"}
-        </h3>
-      </div>
+      {!group.isSingle && (
+        <div className="absolute inset-x-0 top-0 p-5 sm:p-6">
+          <p className="font-sans text-[10px] font-semibold uppercase tracking-[0.28em] text-white/80">Альбом</p>
+          <h3 className="mt-2 font-serif text-3xl font-medium leading-tight tracking-tight text-white sm:text-4xl">
+            {group.title || "Без названия"}
+          </h3>
+        </div>
+      )}
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-5 sm:p-6">
         <span className="inline-flex items-center gap-2 bg-white/14 px-3 py-2 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-white backdrop-blur-sm">
           <Images className="h-3.5 w-3.5" />

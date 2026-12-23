@@ -5,15 +5,11 @@ import { motion, useScroll, useTransform } from "framer-motion";
 import { ArrowDown } from "lucide-react";
 import { wedding } from "@/lib/config";
 
-type Cover = { id: string; kind: "photo" | "video"; src: string; width: number | null; height: number | null } | null;
-
 export default function Hero({
-  cover,
   photosCount,
   videosCount,
   groupsCount,
 }: {
-  cover: Cover;
   photosCount: number;
   videosCount: number;
   groupsCount: number;
@@ -22,9 +18,6 @@ export default function Hero({
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end start"] });
   const y = useTransform(scrollYProgress, [0, 1], ["0%", "22%"]);
   const opacity = useTransform(scrollYProgress, [0, 0.85], [1, 0.15]);
-  const imageScale = useTransform(scrollYProgress, [0, 1], [1, 1.08]);
-
-  const hasPhoto = cover?.kind === "photo";
 
   const scrollToGallery = () => {
     document.getElementById("gallery")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -32,21 +25,7 @@ export default function Hero({
 
   return (
     <section id="top" ref={ref} className="relative min-h-svh overflow-hidden">
-      {hasPhoto ? (
-        <motion.div style={{ y, scale: imageScale }} className="absolute inset-0">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={cover!.src}
-            alt=""
-            className="h-full w-full object-cover"
-            style={{ objectPosition: "center 38%" }}
-            fetchPriority="high"
-            decoding="async"
-          />
-        </motion.div>
-      ) : (
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,#e8dcc5_0%,#d9ccb3_35%,#cfc0a3_100%)]" />
-      )}
+      <motion.div style={{ y }} className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,#e8dcc5_0%,#d9ccb3_35%,#cfc0a3_100%)]" />
 
       <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/20 to-black/60" />
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_30%,rgba(0,0,0,0.28))]" />

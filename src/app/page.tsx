@@ -19,16 +19,14 @@ async function GalleryPage() {
     (n, g) => n + g.media.filter((i) => i.kind === "video").length,
     0
   );
-  const heroCover = data.map((g) => g.cover).find((c) => c && c.kind === "photo") ?? null;
 
   return (
     <main className="min-h-screen bg-[#F6F3EE] text-[#2C2A27]">
-      <SiteHeader hasHeroPhoto={!!heroCover} />
+      <SiteHeader />
       <Hero
-        cover={heroCover}
         photosCount={photosCount}
         videosCount={videosCount}
-        groupsCount={data.length}
+        groupsCount={data.filter((g) => !g.isSingle).length}
       />
       <GalleryClient groups={data} />
       <DownloadAllSection photosCount={photosCount} videosCount={videosCount} />

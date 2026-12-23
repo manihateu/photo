@@ -14,6 +14,7 @@ export type MediaItem = {
 export type GalleryGroup = {
   id: string;
   title: string;
+  isSingle: boolean;
   coverId: string | null;
   cover: { id: string; kind: MediaKind; src: string; width: number | null; height: number | null } | null;
   count: number;

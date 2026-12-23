@@ -26,8 +26,8 @@
 
 # личные фото/видео свадьбы — не для git
 /media/
-minio_data
-sqlite_data
+/minio_data
+/sqlite_data
 
 # debug
 npm-debug.log*

@@ -1,14 +1,6 @@
 import { INBOX_GROUP_ID } from "@/lib/constants";
 import { listGroups, listMediaByGroup } from "@/lib/db";
-import type { GalleryGroup, MediaKind, MediaItem } from "@/lib/types";
-
-function titleFromFilename(filename: string, kind: MediaKind): string {
-  const name = filename
-    .replace(/\.[^.]+$/, "")
-    .replace(/[-_]+/g, " ")
-    .trim();
-  return name.slice(0, 80) || (kind === "video" ? "Видео" : "Фото");
-}
+import type { GalleryGroup, MediaItem } from "@/lib/types";
 
 function toMediaItem(m: Awaited<ReturnType<typeof listMediaByGroup>>[number]): MediaItem {
   return {
@@ -39,26 +31,28 @@ function coverFor(
 }
 
 /**
- * Albums plus unmerged uploads shown as single-item cards.
+ * Albums plus loose (unmerged) uploads shown as plain single-photo cards.
+ * A single upload is NOT an album: it has no album title and opens fullscreen directly.
  * The reserved inbox group itself is never shown as an album.
  */
 export async function buildGalleryGroups(): Promise<GalleryGroup[]> {
   const groups = await listGroups();
   const albums = groups.filter((g) => g.id !== INBOX_GROUP_ID);
 
-  const data: GalleryGroup[] = await Promise.all(
-    albums.map(async (g) => {
-      const media = (await listMediaByGroup(g.id)).map(toMediaItem);
-      return {
-        id: g.id,
-        title: g.title,
-        coverId: g.cover_media_id,
-        cover: coverFor(g.cover_media_id, media),
-        count: media?.length ?? 0,
-        media,
-      };
-    })
-  );
+  const data: GalleryGroup[] = [];
+  for (const g of albums) {
+    const media = (await listMediaByGroup(g.id)).map(toMediaItem);
+    if (media.length === 0) continue;
+    data.push({
+      id: g.id,
+      title: g.title,
+      isSingle: false,
+      coverId: g.cover_media_id,
+      cover: coverFor(g.cover_media_id, media),
+      count: media.length,
+      media,
+    });
+  }
 
   const inbox = groups.find((g) => g.id === INBOX_GROUP_ID);
   if (inbox) {
@@ -66,7 +60,8 @@ export async function buildGalleryGroups(): Promise<GalleryGroup[]> {
     for (const item of singles) {
       data.push({
         id: `single_${item.id}`,
-        title: titleFromFilename(item.filename, item.kind),
+        title: "",
+        isSingle: true,
         coverId: item.id,
         cover: coverFor(item.id, [item]),
         count: 1,

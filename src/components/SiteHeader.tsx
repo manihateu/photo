@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { wedding } from "@/lib/config";
 
-export default function SiteHeader({ hasHeroPhoto }: { hasHeroPhoto: boolean }) {
+export default function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -12,8 +12,6 @@ export default function SiteHeader({ hasHeroPhoto }: { hasHeroPhoto: boolean }) 
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
-
-  const overHero = hasHeroPhoto && !scrolled;
 
   return (
     <header
@@ -26,17 +24,13 @@ export default function SiteHeader({ hasHeroPhoto }: { hasHeroPhoto: boolean }) 
       <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-8">
         <a
           href="#top"
-          className={`font-serif text-lg tracking-wide transition-colors ${
-            overHero ? "text-ivory" : "text-ink"
-          }`}
+          className="font-serif text-lg tracking-wide transition-colors text-ink"
         >
           {wedding.name1[0]} <span className="text-gold">&amp;</span> {wedding.name2[0]}
         </a>
 
         <nav
-          className={`flex items-center gap-6 text-[11px] font-semibold uppercase tracking-[0.22em] transition-colors sm:gap-8 ${
-            overHero ? "text-ivory/80" : "text-cocoa"
-          }`}
+          className="flex items-center gap-6 text-[11px] font-semibold uppercase tracking-[0.22em] transition-colors text-cocoa sm:gap-8"
         >
           <a href="#gallery" className="transition-opacity hover:opacity-60">
             Галерея
