@@ -82,39 +82,37 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
   }, [openGroup, lightbox]);
 
   return (
-    <section id="gallery" className="px-4 py-20 sm:px-6 sm:py-28">
-      <div className="mx-auto max-w-7xl">
-        <div className="mb-14 flex flex-col gap-6 sm:mb-16 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.32em] text-stone">
-              Галерея
-            </p>
-            <h2 className="mt-4 font-serif text-4xl font-medium tracking-tight text-ink sm:text-5xl">
-              Моменты этого дня
-            </h2>
-            <p className="mt-4 max-w-xl font-sans text-[15px] leading-7 text-stone">
-              Нажмите на фото, чтобы открыть его на весь экран — стрелки ← → листают файлы. Альбомы открываются отдельно: внутри можно отметить нужные галочками и скачать выбранные.
-            </p>
-          </div>
+    <section id="gallery" className="pb-16 pt-10 sm:pb-24 sm:pt-14">
+      <div className="px-4 sm:px-6">
+        <div className="mx-auto mb-8 max-w-7xl sm:mb-10">
+          <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.32em] text-stone">
+            Галерея
+          </p>
+          <h2 className="mt-4 font-serif text-4xl font-medium tracking-tight text-ink sm:text-5xl">
+            Моменты этого дня
+          </h2>
+          <p className="mt-4 max-w-xl font-sans text-[15px] leading-7 text-stone">
+            Нажмите на фото, чтобы открыть его на весь экран — стрелки ← → листают файлы. Альбомы открываются отдельно: внутри можно отметить нужные галочками и скачать выбранные.
+          </p>
         </div>
-
-        {groups.length === 0 ? (
-          <div className="border border-sand/80 bg-linen/60 px-6 py-16 text-center">
-            <p className="font-serif text-3xl text-ink/80">Скоро здесь появятся фото</p>
-            <p className="mx-auto mt-4 max-w-md font-sans text-[14px] leading-7 text-stone">
-              Фото пока не добавлены — скоро здесь появятся первые моменты.
-            </p>
-          </div>
-        ) : (
-          <div className="columns-2 gap-3 sm:columns-3 sm:gap-4 lg:columns-4">
-            {groups.map((group, i) => (
-              <div key={group.id} className="mb-3 break-inside-avoid sm:mb-4">
-                <GroupCard group={group} index={i} onOpen={() => openCard(group)} />
-              </div>
-            ))}
-          </div>
-        )}
       </div>
+
+      {groups.length === 0 ? (
+        <div className="mx-4 border border-sand/80 bg-linen/60 px-6 py-16 text-center sm:mx-6">
+          <p className="font-serif text-3xl text-ink/80">Скоро здесь появятся фото</p>
+          <p className="mx-auto mt-4 max-w-md font-sans text-[14px] leading-7 text-stone">
+            Фото пока не добавлены — скоро здесь появятся первые моменты.
+          </p>
+        </div>
+      ) : (
+        <div className="columns-2 gap-0 sm:columns-3 lg:columns-4">
+          {groups.map((group, i) => (
+            <div key={group.id} className="break-inside-avoid">
+              <GroupCard group={group} index={i} onOpen={() => openCard(group)} />
+            </div>
+          ))}
+        </div>
+      )}
 
       <AnimatePresence>
         {openGroup && (
@@ -263,7 +261,7 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
     <button
       type="button"
       onClick={onOpen}
-      className="group block w-full overflow-hidden border border-sand/70 bg-white text-left transition-shadow duration-300 hover:shadow-[0_12px_32px_rgba(40,34,28,0.12)]"
+      className="group relative block w-full overflow-hidden bg-white text-left"
     >
       <div
         className={`relative w-full overflow-hidden bg-[#EAE3D7] ${!ratio && cover?.kind === "video" ? "aspect-video" : ""}`}
