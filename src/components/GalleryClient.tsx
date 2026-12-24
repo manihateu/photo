@@ -6,7 +6,7 @@ import { Images, X, Download, CheckSquare, Square, ChevronLeft } from "lucide-re
 import PhotoCard from "@/components/PhotoCard";
 import VideoCard from "@/components/VideoCard";
 import Lightbox from "@/components/Lightbox";
-import JustifiedRows from "@/components/JustifiedRows";
+import MasonryGrid from "@/components/MasonryGrid";
 import { submitArchiveByIds, triggerDownload } from "@/lib/download";
 import type { GalleryGroup, MediaItem } from "@/lib/types";
 
@@ -106,17 +106,15 @@ export default function GalleryClient({ groups }: { groups: GalleryGroup[] }) {
           </p>
         </div>
       ) : (
-        <JustifiedRows
+        <MasonryGrid
           items={groups}
           keyOf={(g) => g.id}
           getRatio={(g) => {
             const c = g.cover;
             return c?.width && c?.height ? c.width / c.height : c?.kind === "video" ? 16 / 9 : 4 / 3;
           }}
-          renderItem={(group, i, style) => (
-            <div key={group.id} style={style} className="min-w-0">
-              <GroupCard group={group} index={i} onOpen={() => openCard(group)} />
-            </div>
+          renderItem={(group, i) => (
+            <GroupCard group={group} index={i} onOpen={() => openCard(group)} />
           )}
         />
       )}
@@ -268,10 +266,10 @@ function GroupCard({ group, index, onOpen }: { group: GalleryGroup; index: numbe
     <button
       type="button"
       onClick={onOpen}
-      className="group relative block w-full overflow-hidden bg-white text-left"
+      className="group relative block h-full w-full overflow-hidden bg-white text-left"
     >
       <div
-        className="relative w-full overflow-hidden bg-[#EAE3D7]"
+        className="relative h-full w-full overflow-hidden bg-[#EAE3D7]"
         style={sizeStyle}
       >
         {cover ? (

@@ -8,7 +8,8 @@ import {
   Layers, CheckSquare, Square, LayoutGrid, Images, ArrowUpDown,
 } from "lucide-react";
 import { INBOX_GROUP_ID } from "@/lib/constants";
-import JustifiedRows from "@/components/JustifiedRows";
+import MasonryGrid from "@/components/MasonryGrid";
+import useDragAutoScroll from "@/lib/useDragAutoScroll";
 
 const GALLERY_VIEW_ID = "__gallery__";
 
@@ -93,6 +94,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
   const galleryDragRef = useRef<string | null>(null);
   const [galleryOverKey, setGalleryOverKey] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  useDragAutoScroll(Boolean(galleryDragKey || groupDragId));
   const [thumbsProgress, setThumbsProgress] = useState<string | null>(null);
 
   const selectedGroup = useMemo(() => groups.find((g) => g.id === selectedGroupId) ?? null, [groups, selectedGroupId]);
@@ -552,7 +554,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
 
   if (!authed) {
     return (
-      <div className="min-h-screen bg-[#F6F3EE] text-[#2B2520]">
+      <div className="min-h-screen bg-[#F6F3EE] pb-24 text-[#2B2520]">
         <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
           <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.32em] text-[#7A7168]">Админка</p>
           <h1 className="mt-4 font-serif text-5xl font-medium tracking-tight text-[#2B2520]">Вход</h1>
@@ -829,6 +831,69 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
           )}
         </main>
       </div>
+
+      {(selectedIds.size > 0 || gallerySelected.size > 0) && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#DDD5C9] bg-[#FBF8F3] px-4 py-3 shadow-[0_-6px_24px_rgba(43,37,32,0.08)] sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
+            {selectedIds.size > 0 ? (
+              <>
+                <span className="font-sans text-[12px] font-semibold uppercase tracking-[0.16em] text-[#2B2520]">
+                  Выбрано: {selectedIds.size}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => mergeSelected(null)}
+                  disabled={merging || busy === "upload"}
+                  className="inline-flex items-center gap-2 bg-[#2B2520] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F6F3EE] hover:bg-[#3A332C] disabled:opacity-50"
+                >
+                  <Layers className="h-4 w-4" />
+                  Создать альбом из выбранных
+                </button>
+                <button
+                  type="button"
+                  onClick={() => bulkDeleteMedia(Array.from(selectedIdsRef.current))}
+                  disabled={deleting || merging}
+                  className="inline-flex items-center gap-2 border border-[#A14A3B] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A14A3B] hover:bg-[#A14A3B] hover:text-white disabled:opacity-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Удалить выбранные ({selectedIds.size})
+                </button>
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  disabled={merging}
+                  className="ml-auto font-sans text-[12px] text-[#7A7168] underline underline-offset-4 hover:text-[#2B2520] disabled:opacity-50"
+                >
+                  Снять выбор
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="font-sans text-[12px] font-semibold uppercase tracking-[0.16em] text-[#2B2520]">
+                  Выбрано карточек: {gallerySelected.size}
+                </span>
+                <button
+                  type="button"
+                  onClick={bulkDeleteGallery}
+                  disabled={deleting}
+                  className="inline-flex items-center gap-2 border border-[#A14A3B] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A14A3B] hover:bg-[#A14A3B] hover:text-white disabled:opacity-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Удалить выбранные ({gallerySelected.size})
+                </button>
+                <button
+                  type="button"
+                  onClick={clearGallerySelection}
+                  disabled={deleting}
+                  className="ml-auto font-sans text-[12px] text-[#7A7168] underline underline-offset-4 hover:text-[#2B2520] disabled:opacity-50"
+                >
+                  Снять выбор
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -862,6 +927,7 @@ function GroupEditor({
   const [dragOver, setDragOver] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const cardDragRef = useRef<string | null>(null);
+  useDragAutoScroll(Boolean(dragId));
   const [overId, setOverId] = useState<string | null>(null);
 
   const onCardDragStart = (e: React.DragEvent, id: string) => {
@@ -1241,41 +1307,37 @@ function GalleryEditor({
             <ArrowUpDown className="h-4 w-4" />
             Отзеркалить порядок
           </button>
-          {selected.size > 0 && (
-            <>
-            <span className="font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-[#2B2520]">
-              Выбрано: {selected.size}
-            </span>
-            <button
-              type="button"
-              onClick={onBulkDelete}
-              disabled={deleting}
-              className="inline-flex items-center gap-2 border border-[#A14A3B] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A14A3B] hover:bg-[#A14A3B] hover:text-white disabled:opacity-50"
-            >
-              <Trash2 className="h-4 w-4" />
-              Удалить выбранные ({selected.size})
-            </button>
-            <button
-              type="button"
-              onClick={onClearSelection}
-              disabled={deleting}
-              className="font-sans text-[12px] text-[#7A7168] underline underline-offset-4 hover:text-[#2B2520]"
-            >
-              Снять выбор
-            </button>
-            </>
-          )}
+          <span className="font-sans text-[12px] font-semibold uppercase tracking-[0.14em] text-[#2B2520]">
+            Выбрано: {selected.size}
+          </span>
+          <button
+            type="button"
+            onClick={onBulkDelete}
+            disabled={deleting || selected.size === 0}
+            className="inline-flex items-center gap-2 border border-[#A14A3B] px-4 py-2.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A14A3B] hover:bg-[#A14A3B] hover:text-white disabled:opacity-40"
+          >
+            <Trash2 className="h-4 w-4" />
+            Удалить выбранные{selected.size > 0 ? ` (${selected.size})` : ""}
+          </button>
+          <button
+            type="button"
+            onClick={onClearSelection}
+            disabled={deleting}
+            className="font-sans text-[12px] text-[#7A7168] underline underline-offset-4 hover:text-[#2B2520]"
+          >
+            Снять выбор
+          </button>
         </div>
       </div>
 
-      <JustifiedRows
+      <MasonryGrid
         items={cards.filter((c) => c.cover)}
         keyOf={(c) => c.key}
         getRatio={(c) => {
           const cover = c.cover;
           return cover?.width && cover?.height ? cover.width / cover.height : cover?.kind === "video" ? 16 / 9 : 4 / 3;
         }}
-        renderItem={(card, _index, style) => {
+        renderItem={(card, _index) => {
           const cover = card.cover;
           if (!cover) return null;
           const ratio = cover.width && cover.height ? `${cover.width} / ${cover.height}` : null;
@@ -1288,14 +1350,13 @@ function GalleryEditor({
           return (
             <div
               key={card.key}
-              style={style}
               draggable
               onDragStart={(e) => onDragStart(e, card.key)}
               onDragOver={(e) => onDragOver(e, card.key)}
               onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) onDragLeave(card.key); }}
               onDrop={(e) => onDrop(e, card.key)}
               onDragEnd={onDragEnd}
-              className={`group relative block min-w-0 overflow-hidden cursor-grab active:cursor-grabbing ${dragKey === card.key ? "opacity-50" : ""} ${overKey === card.key ? "outline outline-4 outline-[#8C7A5B]" : ""} ${isSelected ? "outline outline-4 outline-[#A14A3B]" : ""}`}
+              className={`group relative block h-full w-full overflow-hidden cursor-grab active:cursor-grabbing ${dragKey === card.key ? "opacity-50" : ""} ${overKey === card.key ? "outline outline-4 outline-[#8C7A5B]" : ""} ${isSelected ? "outline outline-4 outline-[#A14A3B]" : ""}`}
             >
               <button
                 type="button"
@@ -1306,7 +1367,7 @@ function GalleryEditor({
               >
                 {isSelected ? <CheckSquare className="h-5 w-5 text-[#A14A3B]" /> : <Square className="h-5 w-5" />}
               </button>
-              <div className="relative w-full bg-[#EFEAE2]" style={ratio ? { aspectRatio: ratio } : undefined}>
+              <div className="relative h-full w-full bg-[#EFEAE2]" style={ratio ? { aspectRatio: ratio } : undefined}>
                 <img
                   src={cover.thumbSrc || cover.src}
                   alt=""
