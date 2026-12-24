@@ -40,6 +40,14 @@ type Media = {
   created_at: string;
 };
 
+type UploadQueueItem = {
+  id: string;
+  file: File;
+  status: "queued" | "preparing" | "uploading" | "done" | "error";
+  progress: number;
+  error?: string;
+};
+
 type Group = {
   id: string;
   title: string;
@@ -81,6 +89,7 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const selectedIdsRef = useRef<Set<string>>(new Set());
   const [merging, setMerging] = useState(false);
@@ -391,29 +400,65 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
     }
   };
 
+  const uploadFormWithProgress = (form: FormData, onProgress: (pct: number) => void): Promise<{ created: any[]; errors: any[] }> => {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/admin/upload");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) onProgress(Math.round((e.loaded / e.total) * 100));
+      };
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText || "{}");
+          if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+          else reject(new Error((data as any)?.error || "Ошибка загрузки"));
+        } catch {
+          reject(new Error("Ошибка загрузки"));
+        }
+      };
+      xhr.onerror = () => reject(new Error("Ошибка сети при загрузке"));
+      xhr.send(form);
+    });
+  };
+
   const uploadFiles = async () => {
     if (selectedFiles.length === 0) {
       showNotice("err", "Сначала выберите фото или видео");
       return;
     }
+    const queue: UploadQueueItem[] = selectedFiles.map((file, i) => ({
+      id: `${Date.now()}-${i}-${file.name}`,
+      file,
+      status: "queued",
+      progress: 0,
+    }));
+    setUploadQueue(queue);
     setBusy("upload");
+    let ok = 0;
+    let failed = 0;
     try {
-      let ok = 0;
-      let failed = 0;
-      const batchSize = 10;
-      for (let i = 0; i < selectedFiles.length; i += batchSize) {
-        const batch = selectedFiles.slice(i, i + batchSize);
-        const form = await buildUploadForm(batch);
+      for (let i = 0; i < queue.length; i++) {
+        const item = queue[i];
+        setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, status: "preparing", progress: 0, error: undefined } : q));
         try {
-          const data = await api<{ created: { id: string; filename: string; kind: "photo" | "video" }[]; errors: unknown[] }>(
-            "/api/admin/upload",
-            { method: "POST", body: form }
-          );
-          ok += data.created.length;
-          failed += data.errors.length;
+          const form = await buildUploadForm([item.file]);
+          setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, status: "uploading", progress: 0 } : q));
+          const data = await uploadFormWithProgress(form, (pct) => {
+            setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, progress: pct } : q));
+          });
+          const createdCount = data.created?.length || 0;
+          const batchFailed = data.errors?.length || 0;
+          ok += createdCount;
+          failed += batchFailed;
+          if (batchFailed > 0 && createdCount === 0) {
+            const msg = (data.errors?.[0] as any)?.error || "Ошибка обработки файла";
+            setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, status: "error", progress: 100, error: msg } : q));
+          } else {
+            setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, status: "done", progress: 100 } : q));
+          }
         } catch (e: any) {
-          failed += batch.length;
-          showNotice("err", e.message || "Ошибка загрузки");
+          failed += 1;
+          setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, status: "error", error: e?.message || "Ошибка загрузки" } : q));
         }
       }
       setSelectedFiles([]);
@@ -609,10 +654,50 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
               </button>
             </div>
           </div>
-          {selectedFiles.length > 0 && (
+          {selectedFiles.length > 0 && busy !== "upload" && (
             <p className="mt-3 font-sans text-[12px] text-[#6F665D]">
               Выбрано файлов: {selectedFiles.length}. Можно смешивать фото и видео в одной загрузке.
             </p>
+          )}
+          {uploadQueue.length > 0 && (
+            <div className="mt-4 border border-[#DDD5C9] bg-[#F6F3EE]">
+              <div className="flex items-center justify-between gap-3 border-b border-[#DDD5C9] px-4 py-3">
+                <p className="font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-[#6F665D]">
+                  Очередь загрузки
+                </p>
+                <p className="font-sans text-[12px] text-[#6F665D]">
+                  {uploadQueue.filter((q) => q.status === "done").length} / {uploadQueue.length}
+                </p>
+              </div>
+              <div className="max-h-72 overflow-y-auto">
+                {uploadQueue.map((item) => {
+                  const pct = item.status === "done" ? 100 : item.status === "preparing" ? 0 : item.progress;
+                  const statusLabel =
+                    item.status === "queued" ? "В очереди" :
+                    item.status === "preparing" ? "Подготовка..." :
+                    item.status === "uploading" ? `Загрузка ${pct}%` :
+                    item.status === "done" ? "Готово" :
+                    item.error || "Ошибка";
+                  const barColor = item.status === "error" ? "bg-[#A14A3B]" : item.status === "done" ? "bg-[#2F6A4F]" : "bg-[#8C7A5B]";
+                  return (
+                    <div key={item.id} className="border-b border-[#E6DED2] px-4 py-3 last:border-b-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-sans text-[13px] text-[#2B2520]">{item.file.name}</p>
+                          <p className="mt-1 font-sans text-[11px] text-[#7A7168]">{formatBytes(item.file.size)}</p>
+                        </div>
+                        <p className={`shrink-0 font-sans text-[11px] ${item.status === "error" ? "text-[#A14A3B]" : item.status === "done" ? "text-[#2F6A4F]" : "text-[#6F665D]"}`}>
+                          {statusLabel}
+                        </p>
+                      </div>
+                      <div className="mt-2 h-1.5 w-full bg-[#E8E1D6]">
+                        <div className={`h-full transition-[width] duration-200 ${barColor}`} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </section>
