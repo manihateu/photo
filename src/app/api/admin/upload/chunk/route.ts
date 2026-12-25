@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
+import path from "node:path";
 import { isAdmin, signUploadToken, verifyUploadToken } from "@/lib/auth";
 import { getGroup, createMedia } from "@/lib/db";
 import { INBOX_GROUP_ID } from "@/lib/constants";
@@ -35,6 +36,22 @@ function parseMeta(raw: unknown): { width: number | null; height: number | null;
   return { width, height, duration };
 }
 
+async function cleanupStaleParts() {
+  try {
+    const dir = getUploadTempDir();
+    const entries = await fsp.readdir(dir);
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    await Promise.all(entries.map(async (name) => {
+      if (!/^upload-[a-f0-9-]{36}\.part$/i.test(name)) return;
+      const full = path.join(dir, name);
+      try {
+        const st = await fsp.stat(full);
+        if (st.mtimeMs < cutoff) await removeTemp(full);
+      } catch { /* ignore */ }
+    }));
+  } catch { /* ignore */ }
+}
+
 async function removeTemp(path: string) {
   try { await fsp.unlink(path); } catch { /* уже удалён */ }
 }
@@ -62,6 +79,7 @@ export async function POST(request: NextRequest) {
     const sid = crypto.randomUUID();
     const objectKey = `${objectKeyFor(groupId, filename)}-${sid.slice(0, 8)}`;
     await fsp.mkdir(getUploadTempDir(), { recursive: true });
+    await cleanupStaleParts();
     await fsp.writeFile(getChunkTempPath(sid), "");
     const token = await signUploadToken({ sid, groupId, filename, mime, kind, size, objectKey });
     return NextResponse.json({ token, chunkSize: CHUNK_SIZE });
