@@ -168,7 +168,7 @@ export async function uploadMediaFile(
       const end = Math.min(offset + chunkSize, file.size);
       const slice = file.slice(offset, end);
       await requestWithProgress(
-        "PUT",
+        "POST",
         `/api/admin/upload/chunk?step=part&offset=${offset}`,
         slice,
         { "x-upload-token": token, "Content-Type": "application/octet-stream" },

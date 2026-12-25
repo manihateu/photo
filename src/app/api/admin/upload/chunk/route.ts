@@ -160,3 +160,5 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ error: "Unknown step" }, { status: 400 });
 }
+
+export { POST as PUT };
