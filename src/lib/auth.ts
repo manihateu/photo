@@ -53,3 +53,38 @@ export function checkPassword(password: string): boolean {
   const expected = process.env.ADMIN_PASSWORD || "admin";
   return password.length > 0 && password === expected;
 }
+
+export type ChunkUploadClaims = {
+  purpose: "chunk-upload";
+  sid: string;
+  groupId: string;
+  filename: string;
+  mime: string;
+  kind: "photo" | "video";
+  size: number;
+  objectKey: string;
+};
+
+export async function signUploadToken(claims: Omit<ChunkUploadClaims, "purpose">): Promise<string> {
+  return new SignJWT({ ...claims, purpose: "chunk-upload" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("2h")
+    .sign(getSecret());
+}
+
+export async function verifyUploadToken(token: string | undefined): Promise<ChunkUploadClaims | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, getSecret());
+    if (payload.purpose !== "chunk-upload") return null;
+    if (typeof payload.sid !== "string" || !/^[a-f0-9-]{36}$/i.test(payload.sid)) return null;
+    if (typeof payload.groupId !== "string" || typeof payload.filename !== "string") return null;
+    if (typeof payload.mime !== "string" || (payload.kind !== "photo" && payload.kind !== "video")) return null;
+    if (typeof payload.size !== "number" || !Number.isFinite(payload.size) || payload.size <= 0) return null;
+    if (typeof payload.objectKey !== "string" || !payload.objectKey.startsWith("groups/")) return null;
+    return payload as unknown as ChunkUploadClaims;
+  } catch {
+    return null;
+  }
+}

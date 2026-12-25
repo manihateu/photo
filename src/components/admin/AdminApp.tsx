@@ -10,6 +10,7 @@ import {
 import { INBOX_GROUP_ID } from "@/lib/constants";
 import MasonryGrid from "@/components/MasonryGrid";
 import usePointerReorder from "@/lib/usePointerReorder";
+import { uploadMediaFile, readMediaMetaAndThumb } from "@/lib/upload-client";
 
 const GALLERY_VIEW_ID = "__gallery__";
 
@@ -400,27 +401,6 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
     }
   };
 
-  const uploadFormWithProgress = (form: FormData, onProgress: (pct: number) => void): Promise<{ created: any[]; errors: any[] }> => {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/admin/upload");
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable && e.total > 0) onProgress(Math.round((e.loaded / e.total) * 100));
-      };
-      xhr.onload = () => {
-        try {
-          const data = JSON.parse(xhr.responseText || "{}");
-          if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-          else reject(new Error((data as any)?.error || "Ошибка загрузки"));
-        } catch {
-          reject(new Error("Ошибка загрузки"));
-        }
-      };
-      xhr.onerror = () => reject(new Error("Ошибка сети при загрузке"));
-      xhr.send(form);
-    });
-  };
-
   const uploadFiles = async () => {
     if (selectedFiles.length === 0) {
       showNotice("err", "Сначала выберите фото или видео");
@@ -441,9 +421,8 @@ export default function AdminApp({ initialAuthed }: { initialAuthed: boolean }) 
         const item = queue[i];
         setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, status: "preparing", progress: 0, error: undefined } : q));
         try {
-          const form = await buildUploadForm([item.file]);
           setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, status: "uploading", progress: 0 } : q));
-          const data = await uploadFormWithProgress(form, (pct) => {
+          const data = await uploadMediaFile(item.file, undefined, (pct) => {
             setUploadQueue((prev) => prev.map((q, idx) => idx === i ? { ...q, progress: pct } : q));
           });
           const createdCount = data.created?.length || 0;
@@ -977,27 +956,20 @@ function GroupEditor({
     setUploadProgress(`0 / ${list.length}`);
     let ok = 0;
     let failed = 0;
-
-    // upload in small batches to avoid huge request bodies
-    const batchSize = 10;
-    for (let i = 0; i < list.length; i += batchSize) {
-      const batch = list.slice(i, i + batchSize);
-      const form = await buildUploadForm(batch, group.id);
+    for (let i = 0; i < list.length; i++) {
       try {
-        const res = await fetch("/api/admin/upload", { method: "POST", body: form });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((data as any)?.error || "Ошибка загрузки");
-        const created = Array.isArray((data as any).created) ? (data as any).created : [];
-        const errors = Array.isArray((data as any).errors) ? (data as any).errors : [];
-        ok += created.length;
-        failed += errors.length;
+        const data = await uploadMediaFile(list[i], group.id, (pct) => {
+          setUploadProgress(`${i + 1} / ${list.length} (${pct}%)`);
+        });
+        ok += data.created?.length || 0;
+        failed += data.errors?.length || 0;
+        if (data.errors?.length) showNotice("err", (data.errors[0] as any)?.error || "Ошибка обработки файла");
       } catch (e: any) {
-        failed += batch.length;
+        failed += 1;
         showNotice("err", e.message || "Ошибка загрузки");
       }
-      setUploadProgress(`${Math.min(i + batch.length, list.length)} / ${list.length}`);
+      setUploadProgress(`${i + 1} / ${list.length}`);
     }
-
     setUploading(false);
     setUploadProgress("");
     await onChanged();
@@ -1132,104 +1104,6 @@ function GroupEditor({
       )}
     </div>
   );
-}
-
-type MediaMetaResult = {
-  width?: number;
-  height?: number;
-  duration?: number;
-  thumb?: Blob;
-};
-
-function mediaKind(file: File): "photo" | "video" {
-  const m = (file.type || "").toLowerCase();
-  if (m.startsWith("video/") || /\.(mp4|webm|mov|m4v|ogg)$/i.test(file.name)) return "video";
-  return "photo";
-}
-
-async function buildUploadForm(files: File[], groupId?: string): Promise<FormData> {
-  const metas = await Promise.all(files.map((f) => readMediaMetaAndThumb(f, mediaKind(f))));
-  const form = new FormData();
-  if (groupId) form.append("groupId", groupId);
-  files.forEach((f, idx) => {
-    form.append("files", f);
-    const meta = metas[idx];
-    const thumb = meta?.thumb;
-    if (thumb) form.append(`thumb_${idx}`, thumb, `thumb-${idx}.jpg`);
-    const info = {
-      width: meta?.width || undefined,
-      height: meta?.height || undefined,
-      duration: meta?.duration || undefined,
-    };
-    if (info.width || info.height || info.duration) {
-      form.append(`meta_${idx}`, JSON.stringify(info));
-    }
-  });
-  return form;
-}
-
-function canvasThumb(source: CanvasImageSource, sw: number, sh: number): Promise<Blob | null> {
-  if (!sw || !sh) return Promise.resolve(null);
-  const maxSide = 1200;
-  const scale = Math.min(1, maxSide / Math.max(sw, sh));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(sw * scale));
-  canvas.height = Math.max(1, Math.round(sh * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return Promise.resolve(null);
-  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.8));
-}
-
-function readMediaMetaAndThumb(file: File, kind: "photo" | "video"): Promise<MediaMetaResult> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    let settled = false;
-    const done = (result: MediaMetaResult) => {
-      if (settled) return;
-      settled = true;
-      URL.revokeObjectURL(url);
-      resolve(result);
-    };
-    const guard = window.setTimeout(() => done({}), 6000);
-    const finish = (result: MediaMetaResult) => { window.clearTimeout(guard); done(result); };
-
-    if (kind === "photo") {
-      const img = new window.Image();
-      img.onload = async () => {
-        const base = { width: img.naturalWidth, height: img.naturalHeight };
-        try {
-          const thumb = await canvasThumb(img, img.naturalWidth, img.naturalHeight);
-          finish({ ...base, thumb: thumb || undefined });
-        } catch { finish(base); }
-      };
-      img.onerror = () => finish({});
-      img.src = url;
-    } else {
-      const video = document.createElement("video");
-      video.preload = "auto";
-      video.muted = true;
-      video.playsInline = true;
-      const base = (): MediaMetaResult => ({
-        width: video.videoWidth || undefined,
-        height: video.videoHeight || undefined,
-        duration: Number.isFinite(video.duration) ? video.duration : undefined,
-      });
-      video.onloadeddata = () => {
-        const target = Math.min(0.2, Number.isFinite(video.duration) && video.duration > 0 ? video.duration / 10 : 0.2);
-        if (target <= 0) { finish(base()); return; }
-        try { video.currentTime = target; } catch { finish(base()); }
-      };
-      video.onseeked = async () => {
-        try {
-          const thumb = await canvasThumb(video, video.videoWidth, video.videoHeight);
-          finish({ ...base(), thumb: thumb || undefined });
-        } catch { finish(base()); }
-      };
-      video.onerror = () => finish({});
-      video.src = url;
-    }
-  });
 }
 
 function plural(n: number, one: string, few: string, many: string) {

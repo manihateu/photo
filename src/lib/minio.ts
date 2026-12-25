@@ -1,5 +1,7 @@
 import { Client } from "minio";
 import type internal from "node:stream";
+import fs from "node:fs";
+import path from "node:path";
 
 let _client: Client | null = null;
 
@@ -38,6 +40,28 @@ export async function uploadObject(
   await client.putObject(getBucket(), objectKey, buffer, buffer.length, {
     "Content-Type": mime || "application/octet-stream",
   });
+}
+
+export async function uploadObjectStream(
+  objectKey: string,
+  stream: fs.ReadStream,
+  size: number,
+  mime: string,
+): Promise<void> {
+  const client = getClient();
+  await ensureBucket();
+  await client.putObject(getBucket(), objectKey, stream, size, {
+    "Content-Type": mime || "application/octet-stream",
+  });
+}
+
+export function getUploadTempDir(): string {
+  const dir = process.env.TMPDIR || path.join(process.cwd(), "data", "tmp");
+  return dir;
+}
+
+export function getChunkTempPath(sid: string): string {
+  return path.join(getUploadTempDir(), `upload-${sid}.part`);
 }
 
 export async function getObjectStream(objectKey: string): Promise<internal.Readable> {
